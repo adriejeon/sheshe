@@ -3,10 +3,29 @@ import { fixture, send, requestId } from './harness.js';
 import { AppError, createOpenAIResponder } from '../functions/_shared/ai.js';
 import { createHandler, parseOrigins, defaultOrigins } from '../functions/_shared/http.js';
 import { generated } from '../../scripts/sync-functions.mjs';
+import { scenes } from '../../public/core.js';
 
 const t = (name, fn) => Deno.test({ name, fn, sanitizeResources: false, sanitizeOps: false });
 const status = async (promise, code) => { const error = await assertRejects(() => promise, AppError); assertEquals(error.status, code); return error; };
 const userMessages = s => s.messages.filter(m => m.sender === 'user');
+
+t('고정 시나리오 전체가 AI 호출·관계 변화 없이 저장되고 다음 자유 대화에 전달됨', async () => {
+  let calls = 0, context;
+  const f = await fixture({ mode: 'live', respond: async ctx => { calls++; context = ctx; return { messages: [{ speaker: ctx.characters[0].id, text: '아직 있어', reply_to: null }], signals: [] }; } });
+  try {
+    const user = await f.newUser(); let total = 0;
+    for (let i = 0; i < scenes.length; i++) {
+      const state = await f.engine.handle(user, i ? 'POST' : 'GET', i ? 'scene' : 'state', {});
+      total += scenes[i].seed.length;
+      assertEquals(state.scene.id, scenes[i].id); assertEquals(state.messages.length, total);
+      assertEquals(userMessages(state).length, 0); assertEquals(state.remaining, 100); assertEquals(calls, 0);
+    }
+    const relations = await f.sql('select familiarity, interest from public.sheshe_relations');
+    assert(relations.every(r => r.familiarity === 0 && r.interest === 0));
+    await send(f.engine, user, '나도 아직 안 자'); assertEquals(calls, 1);
+    assert(context.group_history.some(m => m.text === scenes.at(-1).seed.at(-1)[1]));
+  } finally { await f.close(); }
+});
 
 t('첫 접속에 세션과 첫 장면이 한 번만 만들어지고 비공개 설정은 응답에 없음', async () => {
   const f = await fixture(); try {

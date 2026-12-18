@@ -2,6 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createApp,createStore,buildModelContext,createOpenAIResponder,validateTurn} from '../server.mjs';
+import { scenes } from '../public/core.js';
+
+test('고정 시나리오는 AI 호출·호감 증가 없이 저장되고 자유 대화의 문맥으로 전달됨',async t=>{
+ let calls=0, context;
+ const {client}=await fixture(t,{mode:'live',responder:async ctx=>{calls++;context=ctx;return {messages:[{speaker:ctx.characters[0].id,text:'나 아직 있어',reply_to:null}],signals:[]};}});
+ const c=await client();let state=c.state,total=0;
+ for(let i=0;i<scenes.length;i++){
+  if(i)state=(await c.call('/api/scene',{})).body;
+  total+=scenes[i].seed.length;
+  assert.equal(state.scene.id,scenes[i].id);
+  assert.equal(state.messages.length,total);
+  assert.ok(state.messages.every(m=>m.sender!=='user'));
+  assert.equal(state.remaining,100);
+  assert.equal(state.threads.length,1);
+  assert.equal(calls,0);
+ }
+ const result=await c.call('/api/message',{threadId:'group',text:'나도 아직 안 자',requestId:'authored_story_001'});
+ assert.equal(result.status,200);assert.equal(calls,1);
+ assert.ok(context.group_history.some(m=>m.text===scenes.at(-1).seed.at(-1)[1]));
+});
 
 async function fixture(t,options={}) {
  const store=createStore();const app=createApp({store,mode:'demo',...options});const server=http.createServer(app.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
