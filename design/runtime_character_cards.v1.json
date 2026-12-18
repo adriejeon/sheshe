@@ -1,6 +1,6 @@
 {
   "version": "0.3.0",
-  "status": "설정 데이터만 준비됨. API 연동과 실행 검증은 아직 하지 않음.",
+  "status": "모바일 웹 프로토타입에 연결됨. 데모 동작과 API 요청 형식의 모의 검증 완료. 실제 API 호출은 새 키 설정 후 확인 필요.",
   "model": "gpt-6-luna",
   "context_visibility": {
     "group": "현재 장면에 참여하는 인물의 public_card만 골라 전달. 전원의 비공개 설정을 공유하지 않음.",

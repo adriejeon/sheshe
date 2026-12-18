@@ -1,0 +1,16 @@
+{
+  "name": "sheshe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "우리끼리 쉬쉬하는 사이 — 모바일 AI 단톡 프로토타입",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env.local server.mjs",
+    "start": "node --env-file-if-exists=.env.local server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "build:pages": "node scripts/build-pages.mjs"
+  }
+}
