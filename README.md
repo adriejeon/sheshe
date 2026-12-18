@@ -14,18 +14,71 @@ npm run dev
 
 같은 와이파이의 휴대폰: 실행 시 표시되는 `Network` 주소를 열면 됩니다. 외부의 친구들에게 공유할 인터넷 주소는 아직 배포하지 않았습니다.
 
-## GitHub Pages 배포 (서버 없는 데모)
+## 실행 모드
 
-GitHub Pages는 정적 파일만 올릴 수 있어서 `server.mjs`가 돌지 않습니다. 그래서 Pages용 빌드는 서버 대신 브라우저 안에서 같은 로직을 돌립니다.
+| 모드 | 실행 | 저장 | AI |
+| --- | --- | --- | --- |
+| 로컬 서버 | `npm run dev` | `data/sheshe.sqlite` | `.env.local`의 키(없으면 데모) |
+| Pages 데모 | `npm run build:pages` | 방문자 브라우저(localStorage) | 항상 데모 |
+| Pages + Supabase | `npm run build:pages:supabase` | Supabase Postgres | Edge Function의 Secrets(없으면 데모) |
+
+화면의 ‘데모’ 표시는 세 모드 모두 서버가 알려 주는 값(`mode`)을 따릅니다. 로컬 SQLite 데이터는 Supabase로 올라가지 않습니다.
+
+## GitHub Pages + Supabase
+
+구조: 브라우저(GitHub Pages) → Supabase Auth 익명 로그인 → Edge Function `api` → Postgres(`sheshe_*` 테이블·함수) / OpenAI.
+
+- `supabase/migrations/` — 테이블, RLS, 한도·중복 요청을 원자적으로 처리하는 함수. 새 객체만 만들고 기존 것은 건드리지 않습니다.
+- `supabase/functions/api/` — 기존 `/api/*`와 같은 응답. 사용자 토큰을 검증하고, 사용자 ID는 토큰에서만 얻습니다.
+- `supabase/functions/_shared/generated/` — `public/core.js`와 캐릭터 카드의 복사본. `npm run sync:functions`로 갱신합니다.
+- 브라우저에는 프로젝트 URL과 publishable 키만 들어갑니다. 비공개 캐릭터 카드와 OpenAI 키는 함수 안에만 있습니다.
+
+### 처음 한 번
+
+1. Supabase 대시보드 → Authentication → Sign In / Providers에서 **익명 로그인 허용**을 켭니다. 꺼져 있으면 앱이 "연결을 확인해줘."에서 멈춥니다.
+2. 프로젝트 연결과 DB 반영:
+   ```sh
+   supabase login
+   supabase link --project-ref <project-ref>
+   supabase db push --dry-run   # 적용될 마이그레이션 확인
+   supabase db push
+   ```
+3. Secrets 등록(값은 터미널에서 직접 입력, 파일·채팅에 남기지 않기):
+   ```sh
+   supabase secrets set OPENAI_API_KEY=<새 키> OPENAI_MODEL=gpt-6-luna MAX_SESSION_CALLS=100 MAX_DAILY_CALLS=6000
+   ```
+   `OPENAI_API_KEY`를 등록하지 않으면 데모 답장으로 동작합니다. 설정 이름은 `.env.example`에 있습니다.
+4. 함수 배포:
+   ```sh
+   npm run sync:functions
+   supabase functions deploy api
+   ```
+5. 프런트엔드 빌드와 배포: `.env.pages`에 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 넣고
+   ```sh
+   npm run build:pages:supabase
+   git add docs && git commit -m "Supabase 연결 빌드" && git push
+   ```
+
+이후 `public/`을 고치면 5번, `public/core.js`·캐릭터 카드·`supabase/functions`를 고치면 4번을 다시 합니다.
+
+### 알아 둘 점
+
+- 익명 사용자는 브라우저에 저장된 토큰으로 이어집니다. 브라우저 데이터를 지우면 새 사용자로 시작합니다.
+- 익명 계정을 새로 만들면 사용자별 한도는 새로 시작하므로, 비용 상한은 전체 한도(`MAX_DAILY_CALLS`)가 지킵니다. 익명 로그인은 기본적으로 IP당 시간당 30회로 제한됩니다(Authentication → Rate Limits).
+- CAPTCHA를 켜려면 클라이언트가 토큰을 보내도록 코드를 먼저 바꿔야 합니다. 지금 켜면 로그인이 막힙니다.
+- 허용 출처를 바꾸려면 `ALLOWED_ORIGINS` Secret을 등록합니다(쉼표로 구분).
+- 후기는 `sheshe_feedback` 테이블에서 볼 수 있습니다.
+
+### 테스트
 
 ```sh
-npm run build:pages   # public/ → docs/ 생성
+npm test            # 기존 로컬 서버(Node)
+npm run test:supabase   # 마이그레이션·RLS·한도·중복 요청·인증·CORS (Deno + PGlite, 원격·유료 호출 없음)
 ```
 
-- `docs/`를 커밋해 푸시하면 Pages(main 브랜치의 /docs)에 반영됩니다. `public/`을 고친 뒤에는 다시 빌드하세요.
-- 대화·프로필은 방문자 브라우저의 localStorage에만 저장됩니다. 기기 간에 이어지지 않고, 운영자가 볼 수 없습니다.
-- 항상 데모 답장으로 동작합니다. 실제 AI 연결은 키를 숨길 서버가 필요합니다.
-- ‘써보니 어땠어?’ 후기도 방문자 브라우저에만 남고 수집되지 않습니다.
+## Pages 데모 (서버 없음)
+
+`npm run build:pages`는 서버 없이 브라우저 안에서 같은 로직을 돌리는 데모를 `docs/`에 만듭니다. 대화·프로필·후기는 방문자 브라우저에만 남고 수집되지 않으며, 항상 데모 답장으로 동작합니다.
 
 ## 실제 AI 연결
 

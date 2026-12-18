@@ -1,0 +1,6 @@
+# Supabase CLI 설정. 원격 프로젝트 연결은 `supabase link --project-ref <ref>` 로 한다.
+project_id = "sheshe"
+
+# 게이트웨이의 JWT 확인을 켜 둔다. 함수 안에서도 사용자 토큰을 다시 검증한다(_shared/http.js).
+[functions.api]
+verify_jwt = true

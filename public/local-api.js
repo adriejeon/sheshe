@@ -1,7 +1,7 @@
 // 서버 없는 정적 배포(GitHub Pages)용 백엔드.
 // server.mjs의 /api/* 와 같은 응답을 만들고, 대화는 이 브라우저의 localStorage에만 저장한다.
 // 실제 AI 호출은 키를 숨길 서버가 필요하므로 여기서는 항상 데모 답장을 쓴다.
-import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder } from './core.js';
+import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile } from './core.js';
 import { cards } from './local-data.js';
 
 const KEY = 'sheshe:state:v1';
@@ -26,7 +26,7 @@ function addMessage(s, thread, sender, text, { kind = 'text', replyTo = null } =
 }
 function seed(s) { for (const [sender, text, kind] of scenes[s.scene].seed) addMessage(s, 'group', sender, text, { kind: kind || 'text' }); }
 function fresh() {
-  const s = { profile: { nickname: '나', age: null, status: '오늘도 천천히, 편하게.', avatar: null, onboarded: false }, aliases: {}, scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, seq: 0, threads: {}, messages: [], relations: freshRelations(), turns: [], feedback: [] };
+  const s = { profile: defaultProfile(), aliases: {}, scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, seq: 0, threads: {}, messages: [], relations: freshRelations(), turns: [], feedback: [] };
   seed(s); return s;
 }
 function load() {

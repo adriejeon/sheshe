@@ -12,6 +12,8 @@ export const profiles = {
   seori: ['집순이 맞는데?', '오늘은 잠깐 나온 거야.', '이동 중'],
 };
 
+export const defaultProfile = () => ({ nickname: '나', age: null, status: '오늘도 천천히, 편하게.', avatar: null, onboarded: false });
+
 export const scenes = [
   { id: 'morning', title: '오전의 수다', time: '10:42', topic: '출근길에 뭐 들어?', cast: ['momo', 'joy', 'dan', 'dongdong'], next: '점심으로', seed: [
     ['momo', '오늘의 노동요!!', 'music'],
@@ -42,7 +44,6 @@ export const scenes = [
   ] },
 ];
 
-export const signalTypes = ['daily', 'humor', 'care', 'thoughtful', 'arts', 'hobby', 'calm', 'independent', 'direct_interest', 'dismissive', 'universal_flirt', 'patronizing'];
 export function detectSignals(text) {
   const rules = {
     daily: /출근|퇴근|회사|오늘|일하|밥|점심|야근|나도|커피|일상/,

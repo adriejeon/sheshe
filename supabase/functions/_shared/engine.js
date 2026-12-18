@@ -1,0 +1,140 @@
+// server.mjs의 /api/* 동작을 Postgres(sheshe_* 함수) 위에서 그대로 수행한다.
+// 런타임에 의존하지 않는다: rpc(fn, args)와 respond(context)만 주입받는다.
+// userId는 반드시 검증된 토큰에서 온 값이어야 한다(http.js 참고). 본문 값은 신뢰하지 않는다.
+import { AppError, validateTurn } from './ai.js';
+import { profiles, scenes, weights, chooseCast, defaultProfile } from './generated/core.js';
+
+const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+const times = scenes.map(s => s.time);
+const seedItems = index => scenes[index].seed.map(([sender, text, kind]) => ({ sender, text, kind: kind || 'text' }));
+
+export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100, perDay = 6000, sleep = ms => new Promise(r => setTimeout(r, ms)), busyWaits = 30 }) {
+  const characters = Object.assign(Object.create(null), Object.fromEntries(cards.map(c => [c.id, c])));
+  const characterIds = cards.map(c => c.id);
+  const names = Object.fromEntries(cards.map(c => [c.id, c.public_card.nickname]));
+  const ensure = userId => rpc('sheshe_ensure_session', { p_user: userId, p_profile: defaultProfile(), p_characters: characterIds, p_seed: seedItems(0), p_times: times });
+
+  async function snapshot(userId) {
+    const data = await rpc('sheshe_snapshot', { p_user: userId });
+    const state = data.session; const cast = scenes[state.scene].cast; const messages = data.messages;
+    const threads = data.threads.map(thread => {
+      const own = messages.filter(m => m.thread_id === thread.id);
+      return { id: thread.id, kind: thread.id === 'group' ? 'group' : 'dm', characterId: thread.id === 'group' ? null : thread.id,
+        unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: own.at(-1) || null };
+    }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
+    return { profile: state.profile, aliases: state.aliases,
+      characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
+        status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar }; }),
+      threads, messages, scene: { ...scenes[state.scene], seed: undefined, day: state.day },
+      mode, remaining: Math.max(0, perUser - (data.calls || 0)),
+    };
+  }
+
+  function buildContext(state, threadId, cast, text, replyTo, history, initiating = false) {
+    const isPrivate = threadId !== 'group';
+    return {
+      scene: { ...scenes[state.scene], seed: undefined, day: state.day },
+      player: { nickname: state.profile.nickname, age: state.profile.age },
+      channel: isPrivate ? '개인톡' : '단톡', initiating,
+      characters: cast.map(id => isPrivate
+        ? { id, ...characters[id].public_card, private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
+        : { id, ...characters[id].public_card }),
+      group_history: history.group_history.map(m => ({ ...m, text: m.text.slice(0, 450) })),
+      own_private_history: history.own_history.map(m => ({ ...m, text: m.text.slice(0, 600) })),
+      user_message: text, reply_to: replyTo,
+    };
+  }
+
+  async function generate(userId, context) {
+    const reserved = await rpc('sheshe_reserve_call', { p_user: userId, p_per_user: perUser, p_per_day: perDay });
+    if (reserved === 'session_limit') throw new AppError(429, '오늘 체험 대화를 다 나눴어. 내일 다시 만나자.', 'SESSION_LIMIT');
+    if (reserved === 'daily_limit') throw new AppError(429, '오늘의 전체 체험이 마감됐어. 내일 다시 만나자.', 'DAILY_LIMIT');
+    if (reserved !== 'ok') throw new Error('reserve');
+    const raw = await respond(context);
+    await rpc('sheshe_record_usage', { p_user: userId, p_input: Number(raw.usage?.input_tokens || 0), p_output: Number(raw.usage?.output_tokens || 0) });
+    return validateTurn(raw, context);
+  }
+
+  function relationUpdates(speakers, signals, text, relations) {
+    return speakers.map(id => {
+      const r = relations[id] || { familiarity: 0, interest: 0, evidence: [] };
+      let delta = signals.reduce((n, s) => n + (weights[id][s.trait] || 0), 0);
+      if (id === 'dongdong' && r.familiarity >= 3 && signals.some(s => s.trait === 'direct_interest') && r.evidence.some(e => e.traits?.includes('direct_interest'))) delta = -4;
+      return { id, delta: Math.max(-4, Math.min(3, delta)), entry: { text: text.slice(0, 180), traits: signals.map(s => s.trait) } };
+    });
+  }
+
+  async function maybeContact(userId, state) {
+    try {
+      const id = await rpc('sheshe_contact_candidate', { p_user: userId, p_excluded: ['cell'] });
+      if (!id || !characters[id]) return;
+      const history = await rpc('sheshe_context', { p_user: userId, p_thread: id, p_cast: [id] });
+      const turn = await generate(userId, buildContext(state, id, [id], '', null, history, true));
+      await rpc('sheshe_auto_contact', { p_user: userId, p_character: id, p_messages: turn.messages.map(m => ({ sender: id, text: m.text, reply_to: m.reply_to })), p_times: times });
+    } catch { /* 선택적인 선톡 실패가 이미 성공한 단톡 턴을 지우지 않는다. */ }
+  }
+
+  async function sendMessage(userId, state, payload) {
+    const threadId = asText(payload.threadId, 40), text = asText(payload.text, 1000), requestId = asText(payload.requestId, 100);
+    if (!text) throw new AppError(400, '보낼 이야기를 적어줘.', 'EMPTY_MESSAGE');
+    if (!requestId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new AppError(400, '메시지를 다시 보내줘.', 'INVALID_REQUEST');
+    if (threadId !== 'group' && !characters[threadId]) throw new AppError(404, '대화방을 찾지 못했어.');
+    const begin = () => rpc('sheshe_begin_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId, p_text: text, p_reply_to: payload.replyTo ? asText(payload.replyTo, 100) : null, p_times: times });
+    let turnState = await begin();
+    // 같은 요청이 이미 처리 중이면 끝날 때까지 기다린다(AI를 한 번만 호출).
+    for (let i = 0; turnState.status === 'busy' && i < busyWaits; i++) { await sleep(1000); turnState = await begin(); }
+    if (turnState.status === 'done') return snapshot(userId);
+    if (turnState.status === 'conflict') throw new AppError(409, '메시지 내용이 바뀌었어. 새로 보내줘.');
+    if (turnState.status !== 'run') throw new AppError(409, '메시지를 다시 보내줘.', 'TURN_BUSY');
+    try {
+      const cast = threadId === 'group' ? chooseCast(state, text, turnState.reply_sender || null, names) : [threadId];
+      const history = await rpc('sheshe_context', { p_user: userId, p_thread: threadId, p_cast: cast });
+      const turn = await generate(userId, buildContext(state, threadId, cast, text, turnState.reply_to || null, history));
+      await rpc('sheshe_complete_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId,
+        p_messages: turn.messages.map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to })),
+        p_relations: relationUpdates([...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, history.relations), p_times: times });
+    } catch (error) {
+      await rpc('sheshe_fail_turn', { p_user: userId, p_request_id: requestId }).catch(() => {});
+      throw error;
+    }
+    if (threadId === 'group') await maybeContact(userId, state);
+    return snapshot(userId);
+  }
+
+  async function handle(userId, method, path, body = {}) {
+    if (!userId) throw new AppError(401, '연결을 확인해줘.', 'UNAUTHORIZED');
+    const state = await ensure(userId);
+    if (method === 'GET' && path === 'state') return snapshot(userId);
+    if (method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
+    if (path === 'message') return sendMessage(userId, state, body);
+    if (path === 'profile') {
+      const nickname = asText(body.nickname, 16);
+      if (!nickname) throw new AppError(400, '대화명을 한 글자 이상 적어줘.');
+      const age = body.age === '' || body.age == null ? null : Number(body.age);
+      if (age !== null && (!Number.isInteger(age) || age < 18 || age > 99)) throw new AppError(400, '성인만 참여할 수 있어. 나이를 확인해줘.');
+      const avatar = body.avatar == null ? state.profile.avatar : body.avatar;
+      if (avatar && (typeof avatar !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(avatar) || avatar.length > 260000)) throw new AppError(400, '사진 크기가 너무 커. 다른 사진으로 골라줘.');
+      await rpc('sheshe_set_profile', { p_user: userId, p_profile: { ...state.profile, nickname, age, status: asText(body.status, 80), avatar, onboarded: true } });
+    } else if (path === 'alias') {
+      if (typeof body.characterId !== 'string' || !characters[body.characterId]) throw new AppError(400, '친구를 찾을 수 없어.');
+      await rpc('sheshe_set_alias', { p_user: userId, p_character: body.characterId, p_alias: asText(body.alias, 20) });
+    } else if (path === 'thread') {
+      if (typeof body.characterId !== 'string' || !characters[body.characterId]) throw new AppError(404, '친구를 찾을 수 없어.');
+      await rpc('sheshe_open_thread', { p_user: userId, p_thread: body.characterId });
+    } else if (path === 'read') {
+      await rpc('sheshe_mark_read', { p_user: userId, p_thread: asText(body.threadId, 40) });
+    } else if (path === 'scene') {
+      const next = (state.scene + 1) % scenes.length;
+      await rpc('sheshe_advance_scene', { p_user: userId, p_from: state.scene, p_next: next, p_day_inc: next === 0 ? 1 : 0, p_seed: seedItems(next), p_times: times });
+    } else if (path === 'feedback') {
+      const note = asText(body.note, 1500); if (!note) throw new AppError(400, '한마디만 적어줘.');
+      await rpc('sheshe_add_feedback', { p_user: userId, p_favorite: typeof body.favorite === 'string' && characters[body.favorite] ? body.favorite : null, p_note: note });
+      return { ok: true };
+    } else if (path === 'reset') {
+      await rpc('sheshe_reset', { p_user: userId, p_characters: characterIds, p_seed: seedItems(0), p_times: times });
+    } else throw new AppError(404, '찾을 수 없는 요청이야.');
+    return snapshot(userId);
+  }
+
+  return { handle, snapshot };
+}

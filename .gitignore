@@ -9,3 +9,5 @@ data/
 .DS_Store
 test-results/
 KakaoTalk*.csv
+supabase/.temp/
+supabase/.branches/

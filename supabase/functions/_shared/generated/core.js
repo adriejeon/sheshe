@@ -1,3 +1,4 @@
+// 자동 생성 파일 — scripts/sync-functions.mjs 가 만든다. 직접 고치지 말 것.
 // 서버(server.mjs)와 정적 배포용 브라우저 백엔드(local-api.js)가 함께 쓰는 순수 로직.
 export const profiles = {
   momo: ['오늘의 노동요 담당 🎧', '짧은 장난, 가끔은 긴 이야기.', '오늘은 재택 중'],
@@ -11,6 +12,8 @@ export const profiles = {
   loop: ['밤에 더 말이 많음', '커피 두 잔째. 아직 대기 중.', '현장 대기 중'],
   seori: ['집순이 맞는데?', '오늘은 잠깐 나온 거야.', '이동 중'],
 };
+
+export const defaultProfile = () => ({ nickname: '나', age: null, status: '오늘도 천천히, 편하게.', avatar: null, onboarded: false });
 
 export const scenes = [
   { id: 'morning', title: '오전의 수다', time: '10:42', topic: '출근길에 뭐 들어?', cast: ['momo', 'joy', 'dan', 'dongdong'], next: '점심으로', seed: [
@@ -42,7 +45,6 @@ export const scenes = [
   ] },
 ];
 
-export const signalTypes = ['daily', 'humor', 'care', 'thoughtful', 'arts', 'hobby', 'calm', 'independent', 'direct_interest', 'dismissive', 'universal_flirt', 'patronizing'];
 export function detectSignals(text) {
   const rules = {
     daily: /출근|퇴근|회사|오늘|일하|밥|점심|야근|나도|커피|일상/,
