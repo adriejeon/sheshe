@@ -24,7 +24,7 @@ test('고정 시나리오는 AI 호출·호감 증가 없이 저장되고 자유
 });
 
 async function fixture(t,options={}) {
- const store=createStore();const app=createApp({store,mode:'demo',...options});const server=http.createServer(app.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const store=createStore();const app=createApp({store,mode:'demo',delivery:false,...options});const server=http.createServer(app.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.db.close();});const base=`http://127.0.0.1:${server.address().port}`;
  async function client() { const initial=await fetch(base+'/api/state');const cookie=initial.headers.get('set-cookie').split(';')[0];const state=await initial.json(); return {state,async call(path,body){const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,body:await res.json()};}}; }
  return {store,app,base,client};
@@ -80,4 +80,103 @@ test('OpenAI 요청은 서버 인증·구조화 응답·저장 끄기를 사용'
 
 test('응답의 잘못된 발화자·추측 근거·없는 답장 참조를 걸러냄',()=>{
  const ctx={characters:[{id:'momo'}],channel:'단톡',group_history:[],own_private_history:[],user_message:'오늘 밥 먹었어?'};const turn=validateTurn({messages:[{speaker:'joy',text:'나 끼기',reply_to:null},{speaker:'momo',text:'응!',reply_to:'fake'}],signals:[{trait:'care',evidence:'밥 먹었어?'},{trait:'calm',evidence:'없는 근거'}]},ctx);assert.equal(turn.messages.length,1);assert.equal(turn.messages[0].reply_to,null);assert.equal(turn.signals.length,1);assert.throws(()=>validateTurn({messages:{}},ctx));
+});
+
+test('캐릭터 생활 리듬에 따라 지연하고 연속 말풍선 간격을 따로 둠', async()=>{
+ const {planDelivery}=await import('../public/core.js');
+ const msg=speaker=>({speaker,text:'응',reply_to:null});
+ const fast=planDelivery([msg('joy'),msg('joy'),msg('joy')],0,{now:1000,random:()=>0.5});
+ const slow=planDelivery([msg('hoi')],0,{now:1000,random:()=>0.5});
+ assert(fast[0].deliver_at<slow[0].deliver_at);
+ assert(fast[1].deliver_at-fast[0].deliver_at>=350);
+ assert(fast[2].deliver_at>fast[1].deliver_at);
+ const busy=planDelivery([msg('joy')],0,{now:1000,random:()=>0});
+ assert(busy[0].deliver_at>fast[0].deliver_at);
+});
+
+test('현재 장면에 없는 캐릭터도 이름·답장 지정으로 대화에 참여',async()=>{
+ const {chooseCast}=await import('../public/core.js');
+ const names={momo:'모모',joy:'조이',dongdong:'동동',dan:'단',seori:'서리'};
+ assert.equal(chooseCast({scene:0,turn_count:0},'서리 지금 뭐해?',null,names)[0],'seori');
+ assert.equal(chooseCast({scene:0,turn_count:0},'그 얘기 좀 해줘','seori',names)[0],'seori');
+});
+
+test('모아 보내는 인물은 내용을 보존해 합치고, 분할형은 최대 네 말풍선을 유지',()=>{
+ const ctx={characters:[{id:'joy'},{id:'cell'}],channel:'단톡',group_history:[],own_private_history:[],user_message:'안녕'};
+ const messages=['joy','joy','joy','joy','cell','cell'].map((speaker,i)=>({speaker,text:`문장 ${i}`,reply_to:null}));
+ const turn=validateTurn({messages,signals:[]},ctx);
+ assert.equal(turn.messages.filter(m=>m.speaker==='joy').length,4);
+ assert.equal(turn.messages.filter(m=>m.speaker==='cell').length,1);
+ assert.equal(turn.messages.at(-1).text,'문장 4\n문장 5');
+});
+
+test('오래된 인용은 현재 방에서 찾아 전달하고 개인톡 답장에 단톡 참조를 붙이지 않음',()=>{
+ const store=createStore();try{
+ const s=store.createSession();const quoted=store.message(s.id,'joy','joy','예전 질문');
+ for(let i=0;i<25;i++)store.message(s.id,'joy','user','다른 말');
+ const ctx=buildModelContext({store,sessionId:s.id,threadId:'joy',cast:['joy'],text:'이거 답해줘',replyTo:quoted.id});
+ assert.equal(ctx.reply_target.text,'예전 질문');assert(!ctx.own_private_history.some(m=>m.id===quoted.id));
+ ctx.group_history=[{id:'group-secret-ref'}];
+ const turn=validateTurn({messages:[{speaker:'joy',text:'응',reply_to:'group-secret-ref'}]},ctx);
+ assert.equal(turn.messages[0].reply_to,null);
+ }finally{store.db.close();}
+});
+
+test('도착 예정 답장은 저장 후 재접속해도 한 개씩 도착하며 중복 요청은 재예약하지 않음',async t=>{
+ let clock=Date.now(),calls=0;
+ const {client,store}=await fixture(t,{delivery:true,now:()=>clock,random:()=>0.5,responder:async()=>{calls++;return{messages:[{speaker:'joy',text:'하나',reply_to:null},{speaker:'joy',text:'둘',reply_to:null}],signals:[]};}});
+ const c=await client(),body={threadId:'joy',text:'안녕',requestId:'scheduled_test_001'};
+ let s=(await c.call('/api/message',body)).body;
+ assert.equal(s.messages.filter(m=>m.thread_id==='joy').length,1);assert.equal(s.pendingReplies.length,1);
+ assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,2);
+ await c.call('/api/message',body);assert.equal(calls,1);assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,2);
+ const due=store.all('SELECT deliver_at FROM outbox ORDER BY deliver_at');clock=due[0].deliver_at;
+ s=(await c.call('/api/state')).body;assert.equal(s.messages.at(-1).text,'하나');assert.equal(s.threads.find(t=>t.id==='joy').unread,1);
+ await c.call('/api/read',{threadId:'joy',throughSeq:s.messages.at(-1).seq});
+ clock=due[1].deliver_at;s=(await c.call('/api/state')).body;assert.equal(s.messages.at(-1).text,'둘');assert.equal(s.threads.find(t=>t.id==='joy').unread,1);
+ assert.equal(s.pendingReplies.length,0);assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,0);
+});
+
+test('추가 메시지가 도착 전 답장을 취소하고 읽음 확인 이후의 메시지는 미확인으로 남음',async t=>{
+ let clock=Date.now();let call=0;
+ const {client,store}=await fixture(t,{delivery:true,now:()=>clock,random:()=>0.5,responder:async()=>({messages:[{speaker:'joy',text:`답 ${++call}`,reply_to:null}],signals:[]})});
+ const c=await client();await c.call('/api/message',{threadId:'joy',text:'첫말',requestId:'cancel_test_001'});
+ let s=(await c.call('/api/message',{threadId:'joy',text:'새말',requestId:'cancel_test_002'})).body;
+ assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,1);assert.equal(store.get('SELECT text FROM outbox').text,'답 2');
+ const throughSeq=s.messages.at(-1).seq;clock+=100000;
+ s=(await c.call('/api/state')).body;assert(!s.messages.some(m=>m.text==='답 1'));
+ s=(await c.call('/api/read',{threadId:'joy',throughSeq})).body;
+ assert.equal(s.threads.find(t=>t.id==='joy').unread,1);
+ await c.call('/api/reset',{});assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,0);
+});
+
+test('읽은 위치 바로 다음의 첫 메시지를 찾고 기존 unread-only 응답도 지원',async()=>{
+ const {firstUnread}=await import('../public/chat-view.js');
+ const msgs=[{id:'a',seq:1,thread_id:'joy',sender:'joy'},{id:'b',seq:2,thread_id:'group',sender:'momo'},{id:'c',seq:3,thread_id:'joy',sender:'user'},{id:'d',seq:4,thread_id:'joy',sender:'joy'},{id:'e',seq:5,thread_id:'joy',sender:'joy'}];
+ assert.equal(firstUnread(msgs,{id:'joy',readSeq:3,unread:2}).id,'d');
+ assert.equal(firstUnread(msgs,{id:'joy',unread:2}).id,'d');
+ assert.equal(firstUnread(msgs,{id:'joy',readSeq:5,unread:0}),null);
+});
+
+test('한 글자 이름을 일반 단어의 일부로 오인하지 않음',async()=>{
+ const {chooseCast}=await import('../public/core.js');const names={dan:'단',cell:'셀',seori:'서리'};
+ assert.equal(chooseCast({scene:1,turn_count:0},'일단 얘기해보자',null,names).includes('dan'),false);
+ assert.equal(chooseCast({scene:0,turn_count:0},'셀카 봤어?',null,names).includes('cell'),false);
+ assert.equal(chooseCast({scene:0,turn_count:0},'서리야 뭐해?',null,names)[0],'seori');
+});
+
+test('서버를 다시 만들어도 SQLite에 저장한 미도착 답장이 유지됨',async()=>{
+ const {mkdtempSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const dir=mkdtempSync(join(tmpdir(),'sheshe-outbox-'));let store=createStore(join(dir,'test.sqlite'));
+ try{
+   const sid=store.createSession().id;let clock=Date.now();
+   const app=createApp({store,mode:'demo',now:()=>clock,random:()=>0.5});
+   await app.sendMessage(sid,{threadId:'joy',text:'안녕',requestId:'restart_test_001'});
+   assert.equal(store.get('SELECT COUNT(*) AS n FROM outbox').n,2);
+   store.db.close();store=createStore(join(dir,'test.sqlite'));clock+=100000;
+   const restarted=createApp({store,mode:'demo',now:()=>clock});
+   const state=restarted.snapshot(sid);
+   assert.equal(state.messages.filter(m=>m.thread_id==='joy' && m.sender==='joy').length,2);
+   assert.equal(state.pendingReplies.length,0);
+ }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
 });

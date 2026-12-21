@@ -2,29 +2,31 @@
 // 런타임에 의존하지 않는다: rpc(fn, args)와 respond(context)만 주입받는다.
 // userId는 반드시 검증된 토큰에서 온 값이어야 한다(http.js 참고). 본문 값은 신뢰하지 않는다.
 import { AppError, validateTurn } from './ai.js';
-import { profiles, scenes, weights, chooseCast, defaultProfile } from './generated/core.js';
+import { profiles, scenes, weights, chooseCast, defaultProfile, planDelivery, replyRhythms } from './generated/core.js';
 
 const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const times = scenes.map(s => s.time);
 const seedItems = index => scenes[index].seed.map(([sender, text, kind]) => ({ sender, text, kind: kind || 'text' }));
 
-export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100, perDay = 6000, sleep = ms => new Promise(r => setTimeout(r, ms)), busyWaits = 30 }) {
+export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100, perDay = 6000, sleep = ms => new Promise(r => setTimeout(r, ms)), busyWaits = 30, delivery = true, now = Date.now, random = Math.random }) {
   const characters = Object.assign(Object.create(null), Object.fromEntries(cards.map(c => [c.id, c])));
   const characterIds = cards.map(c => c.id);
   const names = Object.fromEntries(cards.map(c => [c.id, c.public_card.nickname]));
   const ensure = userId => rpc('sheshe_ensure_session', { p_user: userId, p_profile: defaultProfile(), p_characters: characterIds, p_seed: seedItems(0), p_times: times });
 
   async function snapshot(userId) {
+    await rpc('sheshe_flush_outbox', { p_user: userId });
     const data = await rpc('sheshe_snapshot', { p_user: userId });
     const state = data.session; const cast = scenes[state.scene].cast; const messages = data.messages;
     const threads = data.threads.map(thread => {
       const own = messages.filter(m => m.thread_id === thread.id);
       return { id: thread.id, kind: thread.id === 'group' ? 'group' : 'dm', characterId: thread.id === 'group' ? null : thread.id,
-        unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: own.at(-1) || null };
+        readSeq: thread.read_seq, unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: own.at(-1) || null };
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
     return { profile: state.profile, aliases: state.aliases,
       characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
         status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar }; }),
+      pendingReplies: await rpc('sheshe_pending_replies', { p_user: userId }),
       threads, messages, scene: { ...scenes[state.scene], seed: undefined, day: state.day },
       mode, remaining: Math.max(0, perUser - (data.calls || 0)),
     };
@@ -37,13 +39,17 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       player: { nickname: state.profile.nickname, age: state.profile.age },
       channel: isPrivate ? '개인톡' : '단톡', initiating,
       characters: cast.map(id => isPrivate
-        ? { id, ...characters[id].public_card, private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
-        : { id, ...characters[id].public_card }),
+        ? { id, ...characters[id].public_card, messaging: replyRhythms[id], private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
+        : { id, ...characters[id].public_card, messaging: replyRhythms[id] }),
       group_history: history.group_history.map(m => ({ ...m, text: m.text.slice(0, 450) })),
       own_private_history: history.own_history.map(m => ({ ...m, text: m.text.slice(0, 600) })),
       user_message: text, reply_to: replyTo,
+      reply_target: history.reply_target || null,
     };
   }
+
+  const outgoing = (messages, state) => (delivery ? planDelivery(messages, state.scene, { now: now(), random }) : messages)
+    .map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to, ...(m.deliver_at ? { deliver_at: m.deliver_at } : {}) }));
 
   async function generate(userId, context) {
     const reserved = await rpc('sheshe_reserve_call', { p_user: userId, p_per_user: perUser, p_per_day: perDay });
@@ -70,7 +76,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       if (!id || !characters[id]) return;
       const history = await rpc('sheshe_context', { p_user: userId, p_thread: id, p_cast: [id] });
       const turn = await generate(userId, buildContext(state, id, [id], '', null, history, true));
-      await rpc('sheshe_auto_contact', { p_user: userId, p_character: id, p_messages: turn.messages.map(m => ({ sender: id, text: m.text, reply_to: m.reply_to })), p_times: times });
+      await rpc('sheshe_auto_contact', { p_user: userId, p_character: id, p_messages: outgoing(turn.messages, state), p_times: times });
     } catch { /* 선택적인 선톡 실패가 이미 성공한 단톡 턴을 지우지 않는다. */ }
   }
 
@@ -89,9 +95,10 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     try {
       const cast = threadId === 'group' ? chooseCast(state, text, turnState.reply_sender || null, names) : [threadId];
       const history = await rpc('sheshe_context', { p_user: userId, p_thread: threadId, p_cast: cast });
+      history.reply_target = turnState.reply_target || null;
       const turn = await generate(userId, buildContext(state, threadId, cast, text, turnState.reply_to || null, history));
       await rpc('sheshe_complete_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId,
-        p_messages: turn.messages.map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to })),
+        p_messages: outgoing(turn.messages, state),
         p_relations: relationUpdates([...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, history.relations), p_times: times });
     } catch (error) {
       await rpc('sheshe_fail_turn', { p_user: userId, p_request_id: requestId }).catch(() => {});
@@ -104,6 +111,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   async function handle(userId, method, path, body = {}) {
     if (!userId) throw new AppError(401, '연결을 확인해줘.', 'UNAUTHORIZED');
     const state = await ensure(userId);
+    await rpc('sheshe_flush_outbox', { p_user: userId });
     if (method === 'GET' && path === 'state') return snapshot(userId);
     if (method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
     if (path === 'message') return sendMessage(userId, state, body);
@@ -122,7 +130,8 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       if (typeof body.characterId !== 'string' || !characters[body.characterId]) throw new AppError(404, '친구를 찾을 수 없어.');
       await rpc('sheshe_open_thread', { p_user: userId, p_thread: body.characterId });
     } else if (path === 'read') {
-      await rpc('sheshe_mark_read', { p_user: userId, p_thread: asText(body.threadId, 40) });
+      if (Number.isSafeInteger(body.throughSeq)) await rpc('sheshe_mark_read_through', { p_user: userId, p_thread: asText(body.threadId, 40), p_through: body.throughSeq });
+      else await rpc('sheshe_mark_read', { p_user: userId, p_thread: asText(body.threadId, 40) });
     } else if (path === 'scene') {
       const next = (state.scene + 1) % scenes.length;
       await rpc('sheshe_advance_scene', { p_user: userId, p_from: state.scene, p_next: next, p_day_inc: next === 0 ? 1 : 0, p_seed: seedItems(next), p_times: times });

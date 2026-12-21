@@ -221,3 +221,37 @@ t('함수용 복사본(generated)이 원본과 같음', async () => {
   for (const [name, text] of Object.entries(generated()))
     assertEquals(await Deno.readTextFile(new URL(`../functions/_shared/generated/${name}`, import.meta.url)), text, `${name}: npm run sync:functions 필요`);
 });
+
+t('답장 대기열: 생성 시 노출하지 않고 도착할 때 순서·읽음·중복 방지를 지킴', async()=>{
+  const f=await fixture({delivery:true,random:()=>0.5,respond:async()=>({messages:[{speaker:'joy',text:'첫 말풍선',reply_to:null},{speaker:'joy',text:'둘째 말풍선',reply_to:null}],signals:[]})});
+  try {
+    const user=await f.newUser();const body={threadId:'joy',text:'안녕',requestId:requestId()};
+    let s=await f.engine.handle(user,'POST','message',body);
+    assertEquals(s.messages.filter(m=>m.thread_id==='joy').length,1);
+    assertEquals((await f.sql('select * from public.sheshe_outbox')).length,2);
+    await f.engine.handle(user,'POST','message',body);
+    assertEquals((await f.sql('select * from public.sheshe_outbox')).length,2);
+    const through=s.messages.at(-1).seq;
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second' where id=(select min(id) from public.sheshe_outbox)");
+    s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.at(-1).text,'첫 말풍선');
+    s=await f.engine.handle(user,'POST','read',{threadId:'joy',throughSeq:through});
+    assertEquals(s.threads.find(t=>t.id==='joy').unread,1);
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
+    const results=await Promise.all([f.engine.handle(user,'GET','state'),f.engine.handle(user,'GET','state')]);
+    for(const state of results)assertEquals(state.messages.filter(m=>m.text==='둘째 말풍선').length,1);
+    assertEquals((await f.sql('select * from public.sheshe_outbox')).length,0);
+    await assertRejects(()=>f.as('authenticated',user,'select * from public.sheshe_outbox'),Error,'permission denied');
+    await assertRejects(()=>f.as('authenticated',user,`select public.sheshe_flush_outbox('${user}')`),Error,'permission denied');
+  }finally{await f.close();}
+});
+
+t('추가 발언은 미도착 답장을 취소하고 초기화는 예약 답장도 비움',async()=>{
+  let count=0;const seen=[];
+  const f=await fixture({delivery:true,respond:async ctx=>{seen.push(ctx);return{messages:[{speaker:'joy',text:`대기 ${++count}`,reply_to:null}],signals:[]};}});
+  try{
+    const user=await f.newUser();await send(f.engine,user,'처음',{threadId:'joy'});await send(f.engine,user,'추가',{threadId:'joy'});
+    const queue=await f.sql('select item from public.sheshe_outbox');assertEquals(queue.length,1);assertEquals(queue[0].item.text,'대기 2');
+    assert(!JSON.stringify(seen.at(-1)).includes('대기 1'));
+    await f.engine.handle(user,'POST','reset',{});assertEquals((await f.sql('select * from public.sheshe_outbox')).length,0);
+  }finally{await f.close();}
+});

@@ -1,3 +1,4 @@
+import { firstUnread, nearBottom } from './chat-view.js';
 const $ = (s, root = document) => root.querySelector(s);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths = {
@@ -19,6 +20,8 @@ function icon(name, size=21) { return `<svg width="${size}" height="${size}" vie
 const ib = (name, action, label, attrs='') => { const extraClass=/class="([^"]*)"/.exec(attrs)?.[1] || ''; return `<button type="button" class="icon-button ${extraClass}" data-action="${action}" aria-label="${label}" title="${label}" ${attrs.replace(/class="[^"]*"/,'')}>${icon(name)}</button>`; };
 let state, tab='chats', selected=null, filter='all', search='', showSearch=false, pending=null, failed=null, replyTo=null, emojiOpen=false, mediaOpen=false, modal=null, modalError='', uploadAvatar=null;
 const drafts = new Map();
+let unreadBoundary = null, readTimer = null, refreshTimer = null;
+const readRequests = new Set();
 const app = $('#app'), modalRoot = $('#modal-root');
 const person = id => state.characters.find(c => c.id === id);
 const name = id => id === 'user' ? state.profile.nickname : person(id)?.displayName || '친구';
@@ -28,15 +31,26 @@ const backendMode = document.querySelector('meta[name="sheshe-backend"]')?.conte
 const localBackend = backendMode === 'local' ? import('./local-api.js') : backendMode === 'supabase' ? import('./supabase-api.js') : null;
 async function api(path, body) { if(localBackend) return (await localBackend).handle(path, body); const res = await fetch(`api/${path}`, { method:body === undefined ? 'GET' : 'POST', credentials:'same-origin', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body) }); const data = await res.json(); if(!res.ok) throw new Error(data.error || '연결을 확인해줘.'); return data; }
 function toast(text, id) { const el = document.createElement('div'); el.className='toast'; el.innerHTML = id ? `${avatar(id)}<div><strong>${esc(name(id))}에게 개인톡이 왔어</strong><small>${esc(text)}</small></div><button data-open-dm="${id}">보기</button>` : `<div>${esc(text)}</div>`; $('#toast-root').append(el); el.querySelector('button')?.addEventListener('click',()=>{openChat(id);el.remove();}); setTimeout(()=>el.remove(),id?7000:3500); }
-function accept(next, {notify=true}={}) { const before=state?.messages.at(-1)?.seq || 0; const previousIds=new Set(state?.threads.map(t=>t.id) || []); state=next; if(notify) for(const t of state.threads.filter(t=>t.kind==='dm' && t.id!==selected && t.lastMessage?.sender!=='user' && t.lastMessage?.seq>before)) { if(!localStorage.getItem(`mute:${t.id}`)) toast(t.lastMessage.text,t.id); } if(selected && !state.threads.some(t=>t.id===selected)) selected=null; return previousIds; }
+function accept(next, {notify=true}={}) { const previousMessages=new Set(state?.messages.map(m=>m.id) || []); const previousIds=new Set(state?.threads.map(t=>t.id) || []); state=next; scheduleRefresh(); if(notify) for(const t of state.threads.filter(t=>t.kind==='dm' && t.id!==selected && t.lastMessage?.sender!=='user' && t.lastMessage && !previousMessages.has(t.lastMessage.id))) { if(!localStorage.getItem(`mute:${t.id}`)) toast(t.lastMessage.text,t.id); } if(selected && !state.threads.some(t=>t.id===selected)) selected=null; return previousIds; }
 function navButton(id, glyph, label, mobile=false) { const unread=state.threads.some(t=>t.unread); return `<button class="${mobile?'':'rail-'}${mobile?'':'button'} ${tab===id?'active':''}" data-action="tab" data-id="${id}" aria-label="${label}">${icon(glyph,22)}${mobile?`<span>${label}</span>`:''}${id==='chats'&&unread?'<i class="nav-dot"></i>':''}</button>`; }
-function render({bottom=false}={}) {
+function render({bottom=false,entry=false}={}) {
  if(!state) return;
  const oldScroll=$('.message-scroll')?.scrollTop || 0; const oldList=$('.list-pane')?.scrollTop || 0; const input=$('#message-input'); const focused=input===document.activeElement; const pos=input?.selectionStart;
  if(input?.dataset.thread) drafts.set(input.dataset.thread,input.value);
  app.innerHTML=`<div class="app-shell ${selected?'in-chat':''}"><aside class="rail"><button class="rail-logo" data-action="tab" data-id="chats" aria-label="쉬쉬 홈">sh<span>.</span></button>${navButton('chats','chat','대화')}${navButton('friends','friends','친구')}<div class="rail-bottom">${navButton('me','me','내 프로필')}<button class="rail-self" data-action="edit-profile" aria-label="내 프로필 편집">${avatar('user')}</button></div></aside><section class="list-pane" aria-label="${tab==='chats'?'대화 목록':tab==='friends'?'친구 목록':'내 프로필'}">${listPane()}</section><main class="conversation" aria-label="채팅">${selected?conversation():welcome()}</main><nav class="mobile-nav" aria-label="메인 메뉴">${navButton('chats','chat','대화',true)}${navButton('friends','friends','친구',true)}${navButton('me','me','내 프로필',true)}</nav></div>`;
  if($('.list-pane')) $('.list-pane').scrollTop=oldList;
- if($('.message-scroll')) $('.message-scroll').scrollTop=bottom?$('.message-scroll').scrollHeight:oldScroll;
+ const scroll=$('.message-scroll');
+ if(scroll) {
+   scroll.scrollTop=bottom?scroll.scrollHeight:oldScroll;
+   if(entry && unreadBoundary) {
+     const marker=$('.unread-divider');
+     if(marker) scroll.scrollTop=Math.max(0,marker.offsetTop-scroll.offsetTop-12);
+   }
+   scroll.addEventListener('scroll',()=>{
+     clearTimeout(readTimer);readTimer=setTimeout(markRead,180);updateJump();
+   },{passive:true});
+   updateJump();
+ }
  if(focused && $('#message-input')) { $('#message-input').focus({preventScroll:true}); $('#message-input').setSelectionRange(pos,pos); }
  if(showSearch && !focused) $('#list-search')?.focus({preventScroll:true});
 }
@@ -57,12 +71,41 @@ function conversation() {
  const group=selected==='group', c=person(selected); const msgs=state.messages.filter(m=>m.thread_id===selected); const quote=state.messages.find(m=>m.id===replyTo);
  const pendingHere=pending?.threadId===selected;
  const header=`<header class="chat-header">${ib('back','back','대화 목록으로','class="back-button icon-button"')}<button class="header-person" data-action="${group?'members':'profile'}" data-id="${group?'':selected}">${group?groupAvatar('small'):avatar(selected)}<div><h1 class="chat-header-title">${group?'쉬쉬하는 사이':esc(c.displayName)}</h1><div class="chat-header-meta">${group?`<span class="header-presence-dot"></span>${state.scene.cast.length}명이 잠깐 수다 중`:`${esc(c.presence)}`}</div></div></button><div class="chat-header-actions">${group?`<button class="members-button" data-action="members">${icon('friends',16)} 11</button>`:''}${ib('more','chat-menu','대화 메뉴')}</div></header>`;
- return header+`<div class="scene-strip">${icon(group?'moon':'heart',15)}<span>${group?esc(state.scene.topic):'둘만의 작은 대화방'}</span>${state.mode==='demo'?'<span class="demo-label">데모</span>':''}${group?`<button data-action="scene" ${pending?'disabled':''}>${esc(state.scene.next)}</button>`:''}</div><div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="day-divider"><span>함께한 ${state.scene.day}일째</span></div>${group?`<div class="room-intro">${groupAvatar('large')}<h2>쉬쉬하는 사이</h2><p>열 명의 다른 일상, 그리고 너.<br>편한 말 한마디부터 시작해봐.</p></div><div class="system-note">${esc(state.profile.nickname)}님이 들어왔어요. 반가워요!</div>`:!msgs.length?`<div class="dm-empty">${avatar(selected)}<h2>${esc(c.displayName)}에게 먼저 인사해봐.</h2><p>${esc(c.status)}<br>어떤 이야기부터 나눠볼까?</p><div class="suggestions"><button class="suggestion" data-action="suggest" data-text="안녕! 지금 뭐 하고 있어?">지금 뭐 하고 있어?</button><button class="suggestion" data-action="suggest" data-text="오늘 하루는 어땠어?">오늘 하루는 어땠어?</button></div></div>`:''}${msgs.map(messageHTML).join('')}${pendingHere&&!msgs.some(m=>m.id===pending.persistedId)?messageHTML({...pending,id:'optimistic',thread_id:selected,sender:'user',display_time:'',reply_to:pending.replyTo,optimistic:true}):''}${pendingHere?`<div class="message"><span class="avatar avatar-fallback">·</span><div class="typing-bubble" aria-label="답장을 쓰는 중"><i></i><i></i><i></i></div></div>`:''}${failed?.threadId===selected?`<div class="send-error"><span>${esc(failed.error)}</span><button data-action="retry">다시 시도</button><button data-action="dismiss-error" aria-label="오류 닫기">${icon('close',15)}</button></div>`:''}</div><div class="composer-area">${quote?`<div class="reply-preview"><div><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text)}</span></div>${ib('close','cancel-reply','답장 취소')}</div>`:''}${emojiOpen?`<div class="emoji-picker">${['☺️','🤍','ㅋㅋ','🥹','🫶','😴','👀','🎧','☕','🙃','✨','ㅠㅠ'].map(e=>`<button data-action="emoji" data-text="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`:''}${mediaOpen?`<div class="media-menu"><button data-action="members">${icon('friends',18)}친구 프로필 보기</button><button data-action="emojis">${icon('smile',18)}이모지 보내기</button></div>`:''}<form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지" placeholder="${group?'편하게 한마디 남겨봐.':`${esc(c.displayName)}에게 메시지 보내기`}">${esc(drafts.get(selected)||'')}</textarea><button class="send-button" type="submit" aria-label="메시지 보내기" ${pending||!(drafts.get(selected)||'').trim()?'disabled':''}>${icon('send',19)}</button></div></form><p class="composer-caption">AI 친구들과 나누는 가상의 이야기${state.mode==='demo'?' · 지금은 미리 준비한 데모 답장':''}</p></div>`;
+ return header+`<div class="scene-strip">${icon(group?'moon':'heart',15)}<span>${group?esc(state.scene.topic):'둘만의 작은 대화방'}</span>${state.mode==='demo'?'<span class="demo-label">데모</span>':''}${group?`<button data-action="scene" ${pending?'disabled':''}>${esc(state.scene.next)}</button>`:''}</div><div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="day-divider"><span>함께한 ${state.scene.day}일째</span></div>${group?`<div class="room-intro">${groupAvatar('large')}<h2>쉬쉬하는 사이</h2><p>열 명의 다른 일상, 그리고 너.<br>편한 말 한마디부터 시작해봐.</p></div><div class="system-note">${esc(state.profile.nickname)}님이 들어왔어요. 반가워요!</div>`:!msgs.length?`<div class="dm-empty">${avatar(selected)}<h2>${esc(c.displayName)}에게 먼저 인사해봐.</h2><p>${esc(c.status)}<br>어떤 이야기부터 나눠볼까?</p><div class="suggestions"><button class="suggestion" data-action="suggest" data-text="안녕! 지금 뭐 하고 있어?">지금 뭐 하고 있어?</button><button class="suggestion" data-action="suggest" data-text="오늘 하루는 어땠어?">오늘 하루는 어땠어?</button></div></div>`:''}${msgs.map(m=>(m.id===unreadBoundary?'<div class="unread-divider" role="separator" aria-label="여기까지 읽은 메시지"><span>여기까지 읽은 메시지</span></div>':'')+messageHTML(m)).join('')}${pendingHere&&!msgs.some(m=>m.id===pending.persistedId)?messageHTML({...pending,id:'optimistic',thread_id:selected,sender:'user',display_time:'',reply_to:pending.replyTo,optimistic:true}):''}${pendingHere?`<div class="message"><span class="avatar avatar-fallback">·</span><div class="typing-bubble" aria-label="답장을 쓰는 중"><i></i><i></i><i></i></div></div>`:''}${failed?.threadId===selected?`<div class="send-error"><span>${esc(failed.error)}</span><button data-action="retry">다시 시도</button><button data-action="dismiss-error" aria-label="오류 닫기">${icon('close',15)}</button></div>`:''}</div><button class="jump-latest" data-action="latest" hidden>새 메시지 보기 ↓</button><div class="composer-area">${quote?`<div class="reply-preview"><div><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text)}</span></div>${ib('close','cancel-reply','답장 취소')}</div>`:''}${emojiOpen?`<div class="emoji-picker">${['☺️','🤍','ㅋㅋ','🥹','🫶','😴','👀','🎧','☕','🙃','✨','ㅠㅠ'].map(e=>`<button data-action="emoji" data-text="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`:''}${mediaOpen?`<div class="media-menu"><button data-action="members">${icon('friends',18)}친구 프로필 보기</button><button data-action="emojis">${icon('smile',18)}이모지 보내기</button></div>`:''}<form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지" placeholder="${group?'편하게 한마디 남겨봐.':`${esc(c.displayName)}에게 메시지 보내기`}">${esc(drafts.get(selected)||'')}</textarea><button class="send-button" type="submit" aria-label="메시지 보내기" ${pending||!(drafts.get(selected)||'').trim()?'disabled':''}>${icon('send',19)}</button></div></form><p class="composer-caption">AI 친구들과 나누는 가상의 이야기${state.mode==='demo'?' · 지금은 미리 준비한 데모 답장':''}</p></div>`;
 }
 function myPage() { return `<div class="list-heading"><h1>내 프로필</h1></div><div class="profile-page"><div class="my-card">${avatar('user')}<h2>${esc(state.profile.nickname)}</h2><p>${esc(state.profile.status || '상태 메시지를 남겨봐.')}</p><button class="secondary-button" data-action="edit-profile">프로필 편집</button></div><div class="settings-list"><button class="setting-row" data-action="feedback">${icon('heart')}<span>써보니 어땠어?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="about">${icon('info')}<span>쉬쉬는 어떤 곳이야?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="reset">${icon('reset')}<span>처음부터 다시 만나기</span>${icon('chevron',16)}</button></div><div class="mode-note">${state.mode==='demo'?'지금은 데모로 만나는 중이야.<br>준비된 답장으로 단톡과 개인톡의 흐름을 체험할 수 있어.':'AI 친구들이 네 말에 맞춰 답장하고 있어.<br>캐릭터마다 취향과 대화 속도가 달라.'}</div><p class="settings-note">같은 브라우저에서는 이야기가 이어져.<br>이 체험은 가상의 성인 캐릭터들과 함께해.<br>개인정보나 민감한 이야기는 적지 않아도 돼.</p></div>`; }
-function openChat(id) { modal=null;renderModal(); tab='chats'; location.hash=`/chat/${id}`; if(selected===id)render({bottom:true}); }
-async function markRead() { if(!selected)return; const id=selected; try { const next=await api('read',{threadId:id}); accept(next,{notify:false}); if(selected===id)render(); }catch{} }
-function route() { const match=/^#\/chat\/([a-z]+)$/.exec(location.hash); const id=match?.[1]; selected=id&&(id==='group'||person(id))?id:null; replyTo=null;emojiOpen=mediaOpen=false; if(selected)tab='chats'; render({bottom:true}); if(selected) markRead(); }
+function updateJump() {
+ const button=$('.jump-latest');if(!button)return;
+ const hasNew=state.threads.find(t=>t.id===selected)?.unread>0;
+ button.hidden=nearBottom($('.message-scroll')) || !hasNew;
+}
+function openChat(id) { modal=null;renderModal();tab='chats';if(selected===id)return;location.hash=`/chat/${id}`; }
+async function markRead() {
+ if(!selected || document.hidden || modal || readRequests.has(selected))return;
+ const id=selected, scroll=$('.message-scroll');if(!scroll)return;
+ const edge=scroll.getBoundingClientRect().bottom;
+ const visible=[...scroll.querySelectorAll('[data-message]')].filter(el=>el.getBoundingClientRect().bottom<=edge+2);
+ const ids=new Set(visible.map(el=>el.dataset.message));
+ const throughSeq=state.messages.filter(m=>m.thread_id===id && ids.has(m.id)).at(-1)?.seq || 0;
+ const thread=state.threads.find(t=>t.id===id);if(!thread || throughSeq<=(thread.readSeq || 0))return;
+ readRequests.add(id);
+ try {
+   const next=await api('read',{threadId:id,throughSeq});
+   // 늦게 도착한 읽음 응답이 새 메시지나 작성 중인 입력을 덮어쓰지 않게 한다.
+   const ack=next.threads.find(t=>t.id===id);const live=state.threads.find(t=>t.id===id);
+   if(ack && live) {
+     live.readSeq=Math.max(live.readSeq || 0,ack.readSeq || throughSeq);
+     live.unread=state.messages.filter(m=>m.thread_id===id && m.sender!=='user' && m.seq>live.readSeq).length;
+     render();
+   }
+ }catch{}finally{readRequests.delete(id);}
+}
+function route() {
+ const match=/^#\/chat\/([a-z]+)$/.exec(location.hash);const id=match?.[1];
+ selected=id&&(id==='group'||person(id))?id:null;replyTo=null;emojiOpen=mediaOpen=false;
+ unreadBoundary=selected?firstUnread(state.messages,state.threads.find(t=>t.id===selected))?.id || null:null;
+ if(selected)tab='chats';render({bottom:!unreadBoundary,entry:true});if(selected)markRead();
+}
 async function startDM(id) { try{ accept(await api('thread',{characterId:id}),{notify:false});openChat(id); }catch(e){toast(e.message);} }
 async function send(payload) {
  if(pending)return;
@@ -70,7 +113,7 @@ async function send(payload) {
  const requestId=payload?.requestId || ('turn_'+(globalThis.crypto?.randomUUID?.() || Date.now()+'_'+Math.random().toString(36).slice(2))).replaceAll('-','_');
  pending={threadId,text,requestId,replyTo:payload?.replyTo || replyTo,persistedId:payload?.persistedId};failed=null;drafts.set(threadId,'');if($('#message-input'))$('#message-input').value='';replyTo=null;emojiOpen=mediaOpen=false;render({bottom:true});
  const outgoing={...pending};
- try { accept(await api('message',outgoing)); pending=null;render({bottom:true}); if(selected===threadId)await markRead(); }
+ try { const next=await api('message',outgoing);const bottom=selected===threadId && nearBottom($('.message-scroll'));accept(next); pending=null;render({bottom}); if(selected===threadId)await markRead(); }
  catch(e) { pending=null;failed={...outgoing,error:e.message}; try{accept(await api('state'),{notify:false});failed.persistedId=state.messages.filter(m=>m.thread_id===threadId&&m.sender==='user'&&m.text===text).at(-1)?.id;}catch{} render({bottom:true}); }
 }
 function openModal(type,id) { modal={type,id};modalError='';uploadAvatar=null;renderModal(); }
@@ -100,6 +143,7 @@ async function action(event) {
  const el=event.target.closest('[data-action]');if(!el)return;const a=el.dataset.action,id=el.dataset.id;
  if(a==='tab'){tab=id;selected=null;location.hash='';render();}
  else if(a==='chat')openChat(id);
+ else if(a==='latest'){const scroll=$('.message-scroll');if(scroll)scroll.scrollTop=scroll.scrollHeight;markRead();updateJump();}
  else if(a==='back'){selected=null;location.hash='';render();}
  else if(a==='filter'){filter=id;render();}
  else if(a==='search'){showSearch=!showSearch;render();}
@@ -138,5 +182,27 @@ let longPress;document.addEventListener('pointerdown',e=>{const bubble=e.target.
 document.addEventListener('contextmenu',e=>{const bubble=e.target.closest('[data-message-bubble]');if(bubble){e.preventDefault();openModal('message-menu',bubble.dataset.messageBubble);}});
 window.addEventListener('hashchange',route);
 async function boot(){try{state=await api('state');route();if(!state.profile.onboarded)openModal('onboarding');}catch(e){app.innerHTML=`<div class="load-error"><div class="wordmark">sheshe<span>.</span></div><p>잠깐 연결이 끊겼어.<br>${esc(e.message)}</p><button class="primary-button" id="reload">다시 들어가기</button></div>`;$('#reload').onclick=boot;}}
-setInterval(async()=>{if(!state||pending||document.hidden||modal)return;try{const next=await api('state');const changed=next.messages.at(-1)?.seq!==state.messages.at(-1)?.seq||next.threads.length!==state.threads.length;if(changed){accept(next);render({bottom:true});if(selected)markRead();}}catch{}},6000);
+let polling=false;
+async function refreshState(){
+ if(!state||pending||document.hidden||polling){scheduleRefresh();return;}
+ polling=true;
+ try{
+   const next=await api('state');
+   const changed=next.messages.at(-1)?.seq!==state.messages.at(-1)?.seq || JSON.stringify(next.threads)!==JSON.stringify(state.threads);
+   const bottom=nearBottom($('.message-scroll'));
+   if(changed){
+     if(selected && !bottom && !unreadBoundary) unreadBoundary=firstUnread(next.messages,next.threads.find(t=>t.id===selected))?.id || null;
+     accept(next);render({bottom});if(selected)markRead();
+   }else state.pendingReplies=next.pendingReplies;
+ }catch{}finally{polling=false;scheduleRefresh();}
+}
+// 다음 도착 시각에 맞춰 확인해 짧은 연속 메시지도 차례로 보여준다.
+function scheduleRefresh(){
+ clearTimeout(refreshTimer);
+ const due=Math.min(...(state?.pendingReplies || []).map(m=>m.deliverAt));
+ const delay=document.hidden || !Number.isFinite(due) ? 6000 : Math.max(120,Math.min(6000,due-Date.now()+60));
+ refreshTimer=setTimeout(refreshState,delay);
+}
+scheduleRefresh();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshState();markRead();}});
 boot();

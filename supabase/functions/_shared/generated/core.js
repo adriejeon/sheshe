@@ -1,40 +1,111 @@
 // 자동 생성 파일 — scripts/sync-functions.mjs 가 만든다. 직접 고치지 말 것.
 // 서버(server.mjs)와 정적 배포용 브라우저 백엔드(local-api.js)가 함께 쓰는 순수 로직.
 export const profiles = {
-  momo: ['오늘의 노동요 담당 🎧', '짧은 장난, 가끔은 긴 이야기.', '오늘은 재택 중'],
-  joy: ['일단 웃고 보자', '출근은 했는데 마음은 아직 이불 속.', '오전 수다 담당'],
-  dongdong: ['수업 사이에 잠깐!', '우리 강아지 사진 볼 사람?', '수업 쉬는 시간'],
-  musique: ['취향은 확실한 편', '늦게 읽어도 답은 해.', '집중하는 중'],
-  cell: ['좋아하는 것들로 채우기', '전시, 음악, 그리고 조금 긴 이야기.', '전시 준비 중'],
-  jadu: ['한 페이지씩, 천천히', '우리 모두 알을 깨고 나오자.', '원고 읽는 중'],
-  dan: ['잘 먹고 잘 자자', '어제 하던 이야기, 마저 들려줘.', '사무실에 있어'],
-  hoi: ['시간이 맞으면, 또 봐', '교대근무 중. 조금 늦어도 읽고 있어.', '근무 중'],
-  loop: ['밤에 더 말이 많음', '커피 두 잔째. 아직 대기 중.', '현장 대기 중'],
-  seori: ['집순이 맞는데?', '오늘은 잠깐 나온 거야.', '이동 중'],
+  "momo": [
+    "오늘의 데모 아직 미완성 🎧",
+    "녹음 끝나면 얘기해. 무대보다 일상 얘기가 어려워.",
+    "녹음 쉬는 중"
+  ],
+  "joy": [
+    "촬영보다 NG가 더 많음",
+    "방금 웃긴 거 봤는데. 일단 너한테 말해야겠어.",
+    "편집하다 잠깐"
+  ],
+  "dongdong": [
+    "방금 그 동작 한 번만 더",
+    "무대 밖에선 그냥 강아지 집사야ㅋㅋ",
+    "연습 쉬는 시간"
+  ],
+  "musique": [
+    "이 파트는 기타로 들려줄게",
+    "늦게 읽어도 답은 해. 취향 얘기면 조금 길어질지도.",
+    "합주 쉬는 중"
+  ],
+  "cell": [
+    "찍히는 날, 찍는 날",
+    "필름 한 롤에 오늘을 남기는 중. 좋아하는 건 오래 봐.",
+    "촬영 대기 중"
+  ],
+  "jadu": [
+    "주인공 연애보다 내 마감",
+    "말로는 쉬운 장면이 내가 하면 제일 어렵더라.",
+    "콘티 읽는 중"
+  ],
+  "dan": [
+    "오늘도 무대 뒤에서",
+    "어제 하던 이야기, 마저 들려줘. 리허설은 끝났어.",
+    "리허설 쉬는 중"
+  ],
+  "hoi": [
+    "착륙하면 읽을게",
+    "답장은 조금 늦어도, 네가 한 말은 기억해.",
+    "이동 대기 중"
+  ],
+  "loop": [
+    "밤에 볼륨이 커지는 편",
+    "셋 끝나면 말 많아짐. 아직 안 자면 얘기해ㅋㅋ",
+    "사운드체크 대기 중"
+  ],
+  "seori": [
+    "오늘 연습 끝. 진짜 끝.",
+    "집순이 맞아. 빵 사러 잠깐 나온 거야.",
+    "연습 끝나고 이동 중"
+  ]
 };
+
+// 체험용으로 압축한 실제 시간. 생성한 답장은 outbox에 저장하고 도착할 때만 공개한다.
+export const replyRhythms = {
+  momo: { style: 'mixed', first: [5000, 14000], busy: [22000, 45000], gap: [800, 1900], maxBubbles: 3 },
+  joy: { style: 'burst', first: [1000, 3500], busy: [5000, 11000], gap: [350, 1100], maxBubbles: 4 },
+  dongdong: { style: 'burst', first: [6000, 14000], busy: [25000, 55000], gap: [400, 1300], maxBubbles: 4 },
+  musique: { style: 'compact', first: [9000, 20000], busy: [30000, 60000], gap: [1400, 2800], maxBubbles: 2 },
+  cell: { style: 'collected', first: [10000, 24000], busy: [30000, 65000], gap: [1800, 3500], maxBubbles: 1 },
+  jadu: { style: 'collected', first: [10000, 23000], busy: [30000, 60000], gap: [1600, 3200], maxBubbles: 1 },
+  dan: { style: 'compact', first: [3500, 9000], busy: [18000, 35000], gap: [900, 2000], maxBubbles: 2 },
+  hoi: { style: 'collected', first: [12000, 28000], busy: [35000, 75000], gap: [1800, 3000], maxBubbles: 1 },
+  loop: { style: 'burst', first: [2000, 6000], busy: [18000, 40000], gap: [300, 1000], maxBubbles: 4 },
+  seori: { style: 'collected', first: [8000, 18000], busy: [25000, 50000], gap: [1200, 2400], maxBubbles: 1 },
+};
+
+export function planDelivery(messages, scene, { now = Date.now(), random = Math.random } = {}) {
+  const active = scenes[typeof scene === 'number' ? scene : 0]?.cast || [];
+  const lastBySpeaker = new Map();
+  const between = ([min, max]) => Math.round(min + Math.max(0, Math.min(1, random())) * (max - min));
+  let previous = now;
+  return messages.map(m => {
+    const id = m.speaker || m.sender, rhythm = replyRhythms[id] || replyRhythms.momo;
+    const last = lastBySpeaker.get(id);
+    // 접속 중이어도 가끔 작업에 집중하느라 늦게 답한다.
+    const busy = !active.includes(id) || random() < 0.22;
+    const due = last === undefined ? now + between(busy ? rhythm.busy : rhythm.first) : last + between(rhythm.gap);
+    const deliver_at = Math.max(previous + 150, due);
+    previous = deliver_at; lastBySpeaker.set(id, deliver_at);
+    return { ...m, deliver_at };
+  });
+}
 
 export const defaultProfile = () => ({ nickname: '나', age: null, status: '오늘도 천천히, 편하게.', avatar: null, onboarded: false });
 
 // 창작한 고정 대화. 원본 기록 대신 말의 호흡과 주제 전환 방식만 참고한다.
 // 입장/시간 이동 시 저장되는 대화이므로 AI 호출 없이 읽을 수 있다.
 export const scenes = [
-  { id: 'morning', title: '노동요만 출근함', time: '10:42', topic: '몸만 출근한 사람들', cast: ['momo', 'joy', 'dan', 'dongdong'], next: '점심으로', seed: [
+  { id: 'morning', title: '노동요만 출근함', time: '10:42', topic: '몸만 연습실에 온 사람들', cast: ['momo', 'joy', 'dan', 'dongdong'], next: '점심으로', seed: [
     ['momo', '오늘의 노동요!!', 'music'],
     ['joy', '노래는 출근했네'],
     ['momo', '나는 아직 침대에 마음 두고 옴'],
-    ['dan', '재택이라며ㅋㅋ'],
+    ['dan', '작업실이라며ㅋㅋ'],
     ['momo', '그래서 더 가까워'],
     ['joy', '퇴사 유혹 도보 3초'],
-    ['dan', '난 아침부터 숫자가 안 맞아'],
-    ['joy', '내 월급도'],
-    ['dan', '그 숫자 말고ㅋㅋ'],
-    ['dongdong', '첫수업 끝낫다'],
-    ['dongdong', '아침 안먹고 와서 매트가 식빵같애'],
+    ['dan', '난 아침부터 박자가 안 맞아'],
+    ['joy', '내 생활도'],
+    ['dan', '그 박자 말고ㅋㅋ'],
+    ['dongdong', '첫레슨 끝낫다'],
+    ['dongdong', '아침 안먹고 와서 바닥 매트가 식빵같애'],
     ['momo', '그건 먹지 마ㅋㅋ'],
-    ['dan', '다음 수업 전에 뭐라도 먹어'],
+    ['dan', '다음 연습 전에 뭐라도 먹어'],
     ['joy', '어 새로 온 사람 있다'],
     ['momo', '어서와ㅋㅋ 여긴 지금 다들 일하는 척 중'],
-    ['dan', '난 진짜 일하고 있었는데ㅋㅋ'],
+    ['dan', '난 진짜 연습하고 있었는데ㅋㅋ'],
   ] },
   { id: 'lunch', title: '취향 발표회 아님', time: '12:25', topic: '밥 먹다가 취향 얘기', cast: ['cell', 'musique', 'jadu', 'joy'], next: '퇴근 시간으로', seed: [
     ['joy', '배는 고픈데 고르기 귀찮아'],
@@ -51,12 +122,12 @@ export const scenes = [
     ['musique', '아침 노래 얘기 끝났어?'],
     ['joy', '지금 전시장 출구까지 왔어'],
     ['musique', '빠르네'],
-    ['musique', '난 애니 노래 틀어놓고 일해'],
+    ['musique', '난 애니 노래 기타로 치는 중'],
     ['jadu', '나는 가사 있으면 원고에 섞여ㅋㅋ'],
     ['cell', '아 그건 좀 위험하다ㅋㅋ'],
   ] },
   { id: 'evening', title: '집에 가는 길이 길다', time: '18:12', topic: '집순이의 귀가 동선', cast: ['momo', 'dan', 'seori', 'dongdong'], next: '밤의 수다로', seed: [
-    ['dan', '난 퇴근. 오늘 숫자 다 맞췄다'],
+    ['dan', '난 리허설 끝. 오늘 동선 다 맞췄다'],
     ['momo', '내 건 아직 안 맞아ㅋㅋ'],
     ['seori', '나는 집 가는 중이야.'],
     ['dan', '바로 집?ㅋㅋ'],
@@ -127,8 +198,14 @@ export const weights = {
 };
 
 export function chooseCast(state, text, replySender = null, names = {}) {
+  const mentions = nickname => {
+    if (!nickname) return false;
+    const escaped = nickname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[\\s@,])${escaped}(?=$|[\\s.,!?~:…]|(?:아|야|은|는|이|가|을|를|에게|한테|도|랑|씨|언니|님)(?:$|[\\s.,!?~:…]))`).test(text);
+  };
+  const mentioned = Object.keys(weights).filter(id => mentions(names[id]) || id === replySender);
+  if (mentioned.length) return mentioned.slice(0, 2);
   const pool = scenes[state.scene].cast;
-  const mentioned = pool.filter(id => text.includes(names[id]) || id === replySender);
   const signals = detectSignals(text).map(s => s.trait);
   const ranked = [...pool].sort((a, b) => {
     const score = id => signals.reduce((n, trait) => n + (weights[id][trait] || 0), 0);
@@ -160,10 +237,24 @@ export function demoResponder(context) {
     const question = context.user_message;
     if (context.initiating) {
       text = { momo: '오늘 바빠?ㅋㅋ', joy: '나 여기서도 말 걸어도 됨?ㅋㅋ', dongdong: '나 지금 쉬는중ㅋㅋ 뭐해?', musique: '뭐 하고 있어?', jadu: '나 이제 일 끝났어ㅋㅋ 너는?', dan: '이제 좀 쉬고 있어?', hoi: '아직 안 쉬어?', loop: '안자? 나 아직 대기중ㅋㅋ', seori: '뭐 해? 나 잠깐 쉬어.' }[c.id];
-    } else if (/직업|무슨 일 해|어디서 일/.test(question)) text = `${c.job}${c.id === 'seori' ? '이야. 외근이 좀 있어.' : '로 일하고 있어.'}`;
+    } else if (/직업|무슨 일 해|어디서 일/.test(question)) text = { momo:'곡 쓰고 녹음하는 일 해ㅋㅋ 싱어송라이터랑 프로듀싱 같이', joy:'패션 숏폼 만들어ㅋㅋ 촬영보다 편집이 더 오래 걸려', dongdong:'댄서야ㅋㅋ 안무도 만들고 레슨도 해', musique:'밴드에서 기타 쳐', cell:'모델 일 하면서 사진 공부해', jadu:'웹툰 스토리 써ㅋㅋ 콘티 붙잡고 사는 중', dan:'뮤지컬 배우야. 지금은 리허설 중', hoi:'비행기에서 일해. 객실 승무원', loop:'DJ야ㅋㅋ 공연이 주로 밤이라', seori:'아이돌 연습생이야. 아직 연습하는 중.' }[c.id];
     else if (/몇 살|몇살|나이/.test(question)) text = `${c.age}살이야. ${c.id === 'joy' ? '마음은 아직 방학 중ㅋㅋ' : ''}`;
-    else { const options = demoLines[c.id][trait] || demoLines[c.id].default; text = options[(count + i) % options.length]; }
+    else if (/하루.*어땠|오늘.*어땠/.test(question)) text = `${profiles[c.id][2]}. 조금 정신없긴 했어` ;
+    else if (/안녕|반가워|하이/.test(question)) text = c.id === 'seori' ? '안녕. 반가워.' : '안녕ㅋㅋ 반가워';
+    else if (/뭐 ?해|뭐하고|뭐 하고|바빠/.test(question)) text = `${profiles[c.id][2]}${c.id === 'seori' ? '.' : 'ㅋㅋ'}`;
+    else if (/잘 ?자|굿나잇|잘게/.test(question)) text = '응 잘 자. 푹 쉬어';
+    else if (/고마워|고맙/.test(question)) text = c.id === 'seori' ? '응. 고맙긴.' : '에이ㅋㅋ 뭘';
+    else if (/힘들|속상|슬퍼|우울|짜증/.test(question)) text = '무슨 일 있었어?';
+    else if (/^[ㅋㅎ!?\s]+$/.test(question)) text = c.id === 'seori' ? '좀 웃겼어.' : 'ㅋㅋㅋㅋ';
+    else if (/[?？]|어떻게|뭐야|왜|어디|언제/.test(question)) text = '그건 무슨 얘기야? 조금만 더 알려줘';
+    else if (trait) { const options = demoLines[c.id][trait]; text = options ? options[(count + i) % options.length] : '응, 듣고 있어'; }
+    else text = '응, 듣고 있어';
     return { speaker: c.id, text, reply_to: context.reply_to || null };
   });
-  return { messages, signals, usage: {} };
+  const shaped = messages.flatMap(m => {
+    if (replyRhythms[m.speaker]?.style !== 'burst' || context.initiating || !/^(안녕|나 지금|무슨 일)/.test(m.text)) return [m];
+    if (m.text.startsWith('안녕')) return [{ ...m, text: '안녕ㅋㅋ' }, { ...m, text: '반가워' }];
+    return [m];
+  });
+  return { messages: shaped, signals, usage: {} };
 }

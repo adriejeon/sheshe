@@ -1,43 +1,69 @@
-# sheshe profile portraits
+# sheshe profile portraits · v0.4
 
-Generated with the built-in image_gen tool. All people are fictional adult women. These draft appearance choices are intended for the app prototype; no real participant photo or identity was used.
+2026-12-21 · Built-in image_gen. All people are fictional Korean adult women, ages 21–25. No real person was used as a reference.
+
+Common prompt: Use case: photorealistic-natural. Square head-and-shoulders portrait for Korean fictional adult GL chat app sheshe. Attractive distinctive individual, tasteful contemporary Korean editorial beauty, believable candid profile photo, realistic skin texture, soft natural light, muted warm neutrals. Face centered with generous circular avatar crop safe space. One person only, clearly an adult in her twenties. No text, logos, watermark, collage, frames. Do not resemble a named real celebrity.
 
 ## momo
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create a single fictional Korean woman age 30, Momo, a professional accountant with shoulder-length dark hair, subtle slim rectangular glasses, refined friendly face, gentle small smile, charcoal shirt. Natural real skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. One person only. No text, no logos, no watermark, no collage, no decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 23, indie singer-songwriter and producer. long dark hair, soft cat-like eyes, relaxed knowing smile, charcoal knit, small headphones, recording studio.
+
+App asset: `momo.jpg`. Full source: `design/assets/portraits/momo.png`.
 
 ## joy
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 28, Joy, marketer, short rounded dark bob with soft bangs, playful bright smile, expressive distinct face, black-and-white striped casual tee. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 22, fashion short-form video creator. dark rounded bob with bangs, lively crescent eyes, cheeky beautiful smile, striped tee, cafe.
+
+App asset: `joy.jpg`. Full source: `design/assets/portraits/joy.png`.
 
 ## dongdong
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 31, Dongdong, Pilates instructor, dark hair in a ponytail, self-assured relaxed smile, defined lively face, light-gray sports zip jacket. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 22, professional street dancer. high dark ponytail, bold beautiful face, athletic confidence, cropped gray track jacket, dance studio.
+
+App asset: `dongdong.jpg`. Full source: `design/assets/portraits/dongdong.png`.
 
 ## musique
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 27, Musique, developer, short androgynous dark crop haircut, calm quietly confident expression, distinct angular yet soft face, simple washed dark tee. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 24, indie band guitarist. short androgynous black crop, beautiful angular face, quiet gaze, black tee, blurred rehearsal studio.
+
+App asset: `musique.jpg`. Full source: `design/assets/portraits/musique.png`.
 
 ## cell
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 27, Cell, exhibition curator, long softly wavy dark hair, artful silver earrings, thoughtful open expression, distinctive refined face, black minimal asymmetrical top. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 24, fashion editorial model and photography student. long wavy black hair, elegant striking face, silver earrings, asymmetric black top, photo studio.
+
+App asset: `cell.jpg`. Full source: `design/assets/portraits/cell.png`.
 
 ## jadu
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 34, Jadu, publishing editor, shoulder-length wavy dark bob, intelligent gentle small smile, slightly mature expressive face, white blouse. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 25, webtoon story writer. soft wavy shoulder-length brown hair, warm beautiful eyes, white blouse, cozy writing desk.
+
+App asset: `jadu.jpg`. Full source: `design/assets/portraits/jadu.png`.
 
 ## dan
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 35, Dan, office accountant, short side-parted dark hair, mature kind face with soft smile and natural smile lines, charcoal cardigan over plain top. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 25, musical theatre performer. short side-parted dark hair, handsome beautiful refined face, gentle confident smile, charcoal cardigan, rehearsal room.
+
+App asset: `dan.jpg`. Full source: `design/assets/portraits/dan.png`.
 
 ## hoi
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 33, Hoi, hotel employee, chin-length straight dark bob tucked behind one ear, reserved subtle smile, elegant distinct face, pale-gray shirt. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 24, airline cabin crew member. chin-length sleek black bob tucked behind ear, elegant beautiful face, reserved smile, pale gray blouse off duty, airport lounge.
+
+App asset: `hoi.jpg`. Full source: `design/assets/portraits/hoi.png`.
 
 ## loop
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 28, Loop, concert sound crew, short shaggy wolf-cut dark hair, headphones resting around neck, amused candid smile, warm distinct face, oversized washed black tee. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 23, festival DJ. short shaggy black wolf cut, striking playful face, silver ear cuff, oversized dark tee, headphones, music booth.
+
+App asset: `loop.jpg`. Full source: `design/assets/portraits/loop.png`.
 
 ## seori
 
-Use case: photorealistic-natural. Asset type: square profile portrait for a modern monochrome Korean chat app. Create one person: a fictional Korean woman age 29, Seori, field sales worker, short-to-medium layered dark hair, understated friendly slightly mischievous expression, distinct rounder face, casual gray hoodie. Natural realistic skin texture, candid editorial portrait rather than glamour advertising. Head and shoulders, face centered with generous safe space for circular avatar crop, softly blurred neutral light-gray indoor background, soft window light, muted low-saturation colors. Contemporary Korean everyday fashion. Clearly adult. Single person only. No text, logos, watermarks, collage, or decorative frame. Do not depict or resemble a real named person.
+Subject: fictional Korean adult woman age 21, adult K-pop idol trainee. layered shoulder-length dark hair, bright striking idol-like face, understated mischievous eyes, gray hoodie, practice studio.
+
+App asset: `seori.jpg`. Full source: `design/assets/portraits/seori.png`.
+
+## Framing correction
+
+Built-in image_gen edit for joy, dongdong, seori: Keep the exact fictional adult face, identity, expression, hairstyle, clothing, lighting and camera position. Remove the white circular mask by extending only the white corners with the existing background and clothing. Full-bleed square photo; no circle, border, text or watermark.

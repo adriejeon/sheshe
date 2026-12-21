@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
-import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile } from "./public/core.js";
+import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile, planDelivery, replyRhythms } from "./public/core.js";
 import { AppError, parse, createOpenAIResponder, validateTurn } from "./supabase/functions/_shared/ai.js";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +29,8 @@ export function createStore(path = ':memory:') {
     CREATE TABLE IF NOT EXISTS threads(session_id TEXT NOT NULL, id TEXT NOT NULL, read_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id,id));
     CREATE TABLE IF NOT EXISTS messages(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, session_id TEXT NOT NULL, thread_id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'text', reply_to TEXT, created_at INTEGER NOT NULL, display_time TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS message_lookup ON messages(session_id,thread_id,seq);
+    CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, thread_id TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, reply_to TEXT, deliver_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS outbox_due ON outbox(session_id,deliver_at);
     CREATE TABLE IF NOT EXISTS relations(session_id TEXT NOT NULL, character_id TEXT NOT NULL, familiarity INTEGER NOT NULL DEFAULT 0, interest INTEGER NOT NULL DEFAULT 0, evidence TEXT NOT NULL DEFAULT '[]', contacted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id,character_id));
     CREATE TABLE IF NOT EXISTS turns(session_id TEXT NOT NULL, request_id TEXT NOT NULL, thread_id TEXT NOT NULL, user_message_id TEXT NOT NULL, status TEXT NOT NULL, result TEXT, PRIMARY KEY(session_id,request_id));
     CREATE TABLE IF NOT EXISTS usage(session_id TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id,day));
@@ -69,17 +71,18 @@ export function buildModelContext({ store, sessionId, threadId, cast, text, repl
     channel: isPrivate ? '개인톡' : '단톡',
     initiating,
     characters: cast.map(id => isPrivate ? {
-      id, ...characters[id].public_card, private: characters[id].own_private_card,
+      id, ...characters[id].public_card, messaging: replyRhythms[id], private: characters[id].own_private_card,
       shared_memories: parse(store.get('SELECT evidence FROM relations WHERE session_id=? AND character_id=?', sessionId, id)?.evidence, []),
-    } : { id, ...characters[id].public_card }),
+    } : { id, ...characters[id].public_card, messaging: replyRhythms[id] }),
     group_history: groupHistory.map(m => ({ ...m, text: m.text.slice(0, 450) })),
     own_private_history: ownHistory.map(m => ({ ...m, text: m.text.slice(0, 600) })),
     user_message: text,
     reply_to: replyTo,
+    reply_target: replyTo ? store.get('SELECT id,sender,text FROM messages WHERE session_id=? AND thread_id=? AND id=?', sessionId, threadId, replyTo) || null : null,
   };
 }
 
-export function createApp({ databasePath, store: providedStore, responder, mode, maxSessionCalls, maxDailyCalls } = {}) {
+export function createApp({ databasePath, store: providedStore, responder, mode, maxSessionCalls, maxDailyCalls, delivery = true, now = Date.now, random = Math.random } = {}) {
   const dataDir = resolve(ROOT, process.env.DATA_DIR || 'data');
   if (!providedStore && !databasePath) mkdirSync(dataDir, { recursive: true });
   const store = providedStore || createStore(databasePath || resolve(dataDir, 'sheshe.sqlite'));
@@ -97,19 +100,38 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       active: scenes[state.scene].cast.includes(id), avatar: avatarPath(id),
     };
   }
+  function flush(sid) {
+    store.transaction(() => {
+      for (const m of store.all('SELECT * FROM outbox WHERE session_id=? AND deliver_at<=? ORDER BY deliver_at,id', sid, now())) {
+        store.message(sid, m.thread_id, m.sender, m.text, { replyTo: m.reply_to });
+        store.sql('DELETE FROM outbox WHERE id=?', m.id);
+      }
+    });
+  }
+  function enqueue(sid, threadId, messages) {
+    if (!delivery) {
+      for (const m of messages) store.message(sid, threadId, m.speaker, m.text, { replyTo: m.reply_to });
+      return;
+    }
+    for (const m of planDelivery(messages, store.session(sid).scene, { now: now(), random })) {
+      store.sql('INSERT INTO outbox(id,session_id,thread_id,sender,text,reply_to,deliver_at) VALUES(?,?,?,?,?,?,?)', uuid('out'), sid, threadId, m.speaker, m.text, m.reply_to, m.deliver_at);
+    }
+  }
   function snapshot(sid) {
+    flush(sid);
     const state = store.session(sid);
     const messages = store.all('SELECT * FROM (SELECT * FROM messages WHERE session_id=? ORDER BY seq DESC LIMIT 1200) ORDER BY seq', sid);
     const threads = store.all('SELECT * FROM threads WHERE session_id=?', sid).map(thread => {
       const own = messages.filter(m => m.thread_id === thread.id);
       const last = own.at(-1);
       return { id: thread.id, kind: thread.id === 'group' ? 'group' : 'dm', characterId: thread.id === 'group' ? null : thread.id,
-        unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: last || null,
+        readSeq: thread.read_seq, unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: last || null,
       };
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
     const usage = store.get('SELECT calls FROM usage WHERE session_id=? AND day=?', sid, dayKey());
     return { profile: state.profile, aliases: state.aliases, characters: characterIds.map(id => publicCharacter(id, state)), threads, messages,
       scene: { ...scenes[state.scene], seed: undefined, day: state.day },
+      pendingReplies: store.all('SELECT thread_id AS threadId, MIN(deliver_at) AS deliverAt FROM outbox WHERE session_id=? GROUP BY thread_id', sid),
       mode: isDemo ? 'demo' : 'live', remaining: Math.max(0, perSession - (usage?.calls || 0)),
     };
   }
@@ -151,7 +173,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     const context = buildModelContext({ store, sessionId: sid, threadId: id, cast: [id], text: '', replyTo: null, initiating: true });
     try {
       const turn = await generate(sid, context);
-      for (const m of turn.messages) store.message(sid, id, id, m.text, { replyTo: m.reply_to });
+      enqueue(sid, id, turn.messages);
       store.sql('UPDATE relations SET contacted=1 WHERE session_id=? AND character_id=?', sid, id);
       store.sql('UPDATE sessions SET auto_count=auto_count+1,last_auto_turn=turn_count WHERE id=?', sid);
     } catch { /* A failed optional first DM never erases the successful group turn. */ }
@@ -163,6 +185,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     if (!text) throw new AppError(400, '보낼 이야기를 적어줘.', 'EMPTY_MESSAGE');
     if (!requestId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new AppError(400, '메시지를 다시 보내줘.', 'INVALID_REQUEST');
     if (threadId !== 'group' && !characters[threadId]) throw new AppError(404, '대화방을 찾지 못했어.');
+    flush(sid);
     const prior = store.get('SELECT * FROM turns WHERE session_id=? AND request_id=?', sid, requestId);
     if (prior?.status === 'done') return snapshot(sid);
     let userMessage;
@@ -170,6 +193,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       userMessage = store.get('SELECT * FROM messages WHERE id=? AND session_id=?', prior.user_message_id, sid);
       if (!userMessage || prior.thread_id !== threadId || userMessage.text !== text) throw new AppError(409, '메시지 내용이 바뀌었어. 새로 보내줘.');
     } else {
+      store.sql('DELETE FROM outbox WHERE session_id=? AND thread_id=?', sid, threadId);
       const reply = payload.replyTo ? store.get('SELECT id,sender FROM messages WHERE id=? AND session_id=? AND thread_id=?', asText(payload.replyTo, 100), sid, threadId) : null;
       userMessage = store.message(sid, threadId, 'user', text, { replyTo: reply?.id || null });
       store.sql('INSERT INTO turns(session_id,request_id,thread_id,user_message_id,status) VALUES(?,?,?,?,?)', sid, requestId, threadId, userMessage.id, 'pending');
@@ -181,7 +205,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       const context = buildModelContext({ store, sessionId: sid, threadId, cast, text, replyTo: userMessage.reply_to });
       const turn = await generate(sid, context);
       store.transaction(() => {
-        for (const m of turn.messages) store.message(sid, threadId, m.speaker, m.text, { replyTo: m.reply_to });
+        enqueue(sid, threadId, turn.messages);
         updateRelations(sid, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text);
         store.sql('UPDATE sessions SET turn_count=turn_count+1 WHERE id=?', sid);
         store.sql('UPDATE turns SET status=? WHERE session_id=? AND request_id=?', 'done', sid, requestId);
@@ -235,8 +259,10 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
             store.sql('INSERT OR IGNORE INTO threads(session_id,id) VALUES(?,?)', sid, body.characterId);
           } else if (url.pathname === '/api/read') {
             const latest = store.get('SELECT MAX(seq) AS n FROM messages WHERE session_id=? AND thread_id=?', sid, asText(body.threadId, 40))?.n || 0;
-            store.sql('UPDATE threads SET read_seq=? WHERE session_id=? AND id=?', latest, sid, asText(body.threadId, 40));
+            const through = Number.isSafeInteger(body.throughSeq) ? Math.max(0, Math.min(body.throughSeq, latest)) : latest;
+            store.sql('UPDATE threads SET read_seq=MAX(read_seq,?) WHERE session_id=? AND id=?', through, sid, asText(body.threadId, 40));
           } else if (url.pathname === '/api/scene') {
+            store.sql('DELETE FROM outbox WHERE session_id=? AND thread_id=?', sid, 'group');
             const fresh = store.session(sid); const next = (fresh.scene + 1) % scenes.length;
             store.sql('UPDATE sessions SET scene=?,day=day+? WHERE id=?', next, next === 0 ? 1 : 0, sid); store.seed(sid);
           } else if (url.pathname === '/api/feedback') {
@@ -246,7 +272,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
             return json(res, 200, { ok: true });
           } else if (url.pathname === '/api/reset') {
             store.transaction(() => {
-              for (const table of ['threads', 'messages', 'relations', 'turns']) store.sql(`DELETE FROM ${table} WHERE session_id=?`, sid);
+              for (const table of ['outbox', 'threads', 'messages', 'relations', 'turns']) store.sql(`DELETE FROM ${table} WHERE session_id=?`, sid);
               store.sql('UPDATE sessions SET scene=0,day=1,turn_count=0,last_auto_turn=-9,auto_count=0 WHERE id=?', sid);
               for (const cid of characterIds) store.sql('INSERT INTO relations(session_id,character_id) VALUES(?,?)', sid, cid);
               store.seed(sid);
@@ -271,7 +297,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
   return { handler, store, snapshot, sendMessage, mode: isDemo ? 'demo' : 'live' };
 }
 
-function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}`; return `/avatars/${id}.png`; }
+function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=4`; return `/avatars/${id}.png`; }
 function json(res, status, body) { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); }
 async function readBody(req) {
   let length = 0; const chunks = [];

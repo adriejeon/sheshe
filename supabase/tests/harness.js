@@ -44,7 +44,7 @@ export async function createDb() {
 
 export async function fixture(options = {}) {
   const db = await createDb();
-  const engine = createEngine({ cards, rpc: db.rpc, respond: demoResponder, mode: 'demo', sleep: () => new Promise(r => setTimeout(r, 5)), ...options });
+  const engine = createEngine({ cards, rpc: db.rpc, respond: demoResponder, mode: 'demo', delivery: false, sleep: () => new Promise(r => setTimeout(r, 5)), ...options });
   return { ...db, engine, cards, close: () => db.pg.close() };
 }
 

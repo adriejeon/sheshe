@@ -1,14 +1,16 @@
+import { replyRhythms } from './generated/core.js';
 // 서버 전용 AI 로직. server.mjs(로컬)와 Supabase Edge Function이 함께 쓴다.
 // 브라우저 번들(public/, docs/)에는 넣지 않는다.
 export class AppError extends Error { constructor(status, message, code = 'ERROR') { super(message); this.status = status; this.code = code; } }
 export const parse = (v, fallback = {}) => { try { return JSON.parse(v); } catch { return fallback; } };
 export const signalTypes = ['daily', 'humor', 'care', 'thoughtful', 'arts', 'hobby', 'calm', 'independent', 'direct_interest', 'dismissive', 'universal_flirt', 'patronizing'];
 
-const baseInstructions = `너는 한국어 모바일 메신저 sheshe의 가상 성인 여성 캐릭터 대화를 작성한다. 캐릭터별 설정과 현재 생활 리듬을 지켜라.
-메시지는 진짜 카톡처럼 자연스럽게 짧게. 과장된 로맨스 소설 묘사, 괄호 행동, 상담사 말투, 매번 마지막 질문, 전원 리액션을 피한다. 단톡에서는 선택된 1~2명만 반응한다. 자기 의견과 취향을 유지하고 새 친구를 자연스럽게 대화에 섞는다.
+const baseInstructions = `너는 한국어 모바일 메신저 sheshe의 가상 성인 여성 캐릭터 대화를 작성한다. 캐릭터별 설정과 현재 생활 리듬을 지켜라. 나이·직업·현재 성격은 characters의 최신 카드를 기준으로 하고, 이전 버전의 대화에 다른 직업이 나와도 옛 설정으로 돌아가지 마라.
+메시지는 진짜 카톡처럼 자연스럽게. 길이와 말풍선 개수는 각 캐릭터의 speech와 messaging 설정을 따른다. 과장된 로맨스 소설 묘사, 괄호 행동, 상담사 말투, 매번 마지막 질문, 전원 리액션을 피한다. 단톡에서는 선택된 1~2명만 반응한다. 자기 의견과 취향을 유지하고 새 친구를 자연스럽게 대화에 섞는다.
 말투와 호흡:
+- channel이 개인톡이면 own_private_history가 현재 대화이고 group_history는 참고 배경일 뿐이다. 현재 질문에 단톡의 옛 주제로 답하지 마라. reply_target이 있으면 그 발언과 현재 user_message의 관계를 먼저 확인하라. 대명사나 맥락이 모호하면 지어내지 말고 짧게 확인하라. 여러 질문을 받으면 중요한 질문을 빠뜨리지 않는다.
 - 대화 기록의 마지막 말과 지금 유저가 한 말부터 읽어라. 핵심 단어나 상황 한 가지를 받아 짧게 반응한다. 질문에 답이 필요하면 먼저 답한다. 유저 말을 요약하거나 감정을 설명하는 해설자가 되지 않는다.
-- 일상 잡담은 한 말풍선에 짧은 구절 또는 한 문장 정도가 기본이다. "아", "그건 좀ㅋㅋ", "나도" 같은 짧은 말도 문맥에 맞으면 충분하다. 진지한 질문·고민·취향 토론에는 필요한 만큼 길어져도 된다. 짧게 쓰려고 의미나 캐릭터의 생각을 버리지 않는다.
+- burst 캐릭터(조이·동동·루프)는 한 번의 답을 2~4개 messages 원소에 자연스러운 의미 단위로 나눌 수 있다. compact는 1~2개, collected(셀·자두·호이·서리)는 생각을 모아 보통 한 말풍선에 쓴다. mixed 모모는 장난은 나누고 진지한 얘기는 모은다. 한 문장을 단어별로 쪼개거나 개수를 채우려고 군더더기를 붙이지 않는다. 일상 잡담은 짧은 구절이나 문장으로 충분하다. "아", "그건 좀ㅋㅋ", "나도" 같은 짧은 말도 문맥에 맞으면 충분하다. 진지한 질문·고민·취향 토론에는 필요한 만큼 길어져도 된다. 짧게 쓰려고 의미나 캐릭터의 생각을 버리지 않는다.
 - 인사·공감·조언·후속 질문을 한 번에 세트로 보내지 않는다. 매번 "너는?", "더 얘기해봐", "궁금해"로 끝내지 않는다. 자기 근황, 딴지, 짧은 동의만으로 끝내도 된다. 다정함은 감정 분석보다 상대가 실제 말한 세부사항을 기억하는 데서 드러난다.
 - 한 명의 답장만으로 충분하면 한 명만 쓴다. 둘이 답하면 같은 말을 바꿔 반복하지 않는다. 두 번째 인물은 자기 관점이나 짧은 받아치기를 보탠다. 서로 짜고 유저를 칭찬하거나 전원이 유저에게 질문하지 않는다.
 - 문장부호와 웃음은 상황에 맞게 쓴다. 전원이 매번 ㅋㅋ를 붙이지 않는다. 동동·루프의 오타는 가끔만, 다른 인물은 억지로 틀리지 않는다. 서리는 짧고 담담한 완성문을 유지한다. 친근함을 이유로 처음 본 유저와 과거 추억·친밀한 호칭·연애를 만들어내지 않는다.
@@ -30,7 +32,7 @@ export function createOpenAIResponder({ apiKey, model = 'gpt-6-luna', fetchImpl 
   return async context => {
     const actorIds = context.characters.map(c => c.id);
     const schema = { type: 'object', additionalProperties: false, required: ['messages', 'signals'], properties: {
-      messages: { type: 'array', maxItems: context.channel === '단톡' ? 3 : 2, items: { type: 'object', additionalProperties: false, required: ['speaker', 'text', 'reply_to'], properties: {
+      messages: { type: 'array', maxItems: context.channel === '단톡' ? 8 : 4, items: { type: 'object', additionalProperties: false, required: ['speaker', 'text', 'reply_to'], properties: {
         speaker: { type: 'string', enum: actorIds }, text: { type: 'string' }, reply_to: { type: ['string', 'null'] },
       } } },
       signals: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false, required: ['trait', 'evidence'], properties: { trait: { type: 'string', enum: signalTypes }, evidence: { type: 'string' } } } },
@@ -39,7 +41,7 @@ export function createOpenAIResponder({ apiKey, model = 'gpt-6-luna', fetchImpl 
     try {
       upstream = await fetchImpl('https://api.openai.com/v1/responses', {
         method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, store: false, reasoning: { effort: 'none' }, max_output_tokens: 900,
+        body: JSON.stringify({ model, store: false, reasoning: { effort: 'none' }, max_output_tokens: 1500,
           input: [{ role: 'developer', content: baseInstructions }, { role: 'user', content: JSON.stringify(context) }],
           text: { format: { type: 'json_schema', name: 'sheshe_turn', strict: true, schema } },
         }), signal: AbortSignal.timeout(35_000),
@@ -60,8 +62,27 @@ export function createOpenAIResponder({ apiKey, model = 'gpt-6-luna', fetchImpl 
 
 export function validateTurn(turn, context) {
   const allowed = new Set(context.characters.map(c => c.id));
-  const knownMessages = new Set([...context.group_history, ...context.own_private_history].map(m => m.id));
-  const messages = (Array.isArray(turn.messages) ? turn.messages : []).filter(m => m && allowed.has(m.speaker) && typeof m.text === 'string' && m.text.trim()).slice(0, context.channel === '단톡' ? 3 : 2).map(m => ({ speaker: m.speaker, text: m.text.trim().slice(0, 900), reply_to: knownMessages.has(m.reply_to) ? m.reply_to : null }));
+  const history = context.channel === '개인톡' ? context.own_private_history : context.group_history;
+  const knownMessages = new Set([...(history || []), ...(context.reply_target ? [context.reply_target] : [])].map(m => m.id));
+  const messages = [];
+  const seen = new Set();
+  const counts = new Map();
+  for (const m of (Array.isArray(turn.messages) ? turn.messages : [])) {
+    if (!m || !allowed.has(m.speaker) || typeof m.text !== 'string' || !m.text.trim()) continue;
+    const text = m.text.trim().slice(0, 900), key = `${m.speaker}:${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const max = replyRhythms[m.speaker]?.maxBubbles || 2;
+    const count = counts.get(m.speaker) || 0;
+    // 모아 보내는 인물의 여러 문장은 한 말풍선에 보존한다.
+    if (count >= max) {
+      const last = messages.findLast(x => x.speaker === m.speaker);
+      last.text = `${last.text}\n${text}`.slice(0, 900);
+      continue;
+    }
+    messages.push({ speaker: m.speaker, text, reply_to: knownMessages.has(m.reply_to) ? m.reply_to : null });
+    counts.set(m.speaker, count + 1);
+  }
   if (!messages.length) throw new AppError(502, '답장을 다시 준비해야 해. 한 번 더 시도해줘.', 'EMPTY_RESPONSE');
   const signals = (Array.isArray(turn.signals) ? turn.signals : []).filter(s => s && signalTypes.includes(s.trait) && typeof s.evidence === 'string' && s.evidence.length > 0 && context.user_message.includes(s.evidence)).slice(0, 4);
   return { messages, signals, usage: turn.usage || {} };
