@@ -92,7 +92,8 @@ export default [
   },
   "avatar": "avatars/momo.jpg?v=15",
   "photos": [
-   "avatars/momo.jpg?v=15"
+   "avatars/momo.jpg?v=15",
+   "avatars/momo-2.jpg?v=15"
   ]
  },
  {
@@ -157,7 +158,10 @@ export default [
   },
   "avatar": "avatars/joy.jpg?v=15",
   "photos": [
-   "avatars/joy.jpg?v=15"
+   "avatars/joy.jpg?v=15",
+   "avatars/joy-2.jpg?v=15",
+   "avatars/joy-3.jpg?v=15",
+   "avatars/joy-4.jpg?v=15"
   ]
  },
  {
@@ -215,7 +219,9 @@ export default [
   },
   "avatar": "avatars/dongdong.jpg?v=15",
   "photos": [
-   "avatars/dongdong.jpg?v=15"
+   "avatars/dongdong.jpg?v=15",
+   "avatars/dongdong-2.jpg?v=15",
+   "avatars/dongdong-3.jpg?v=15"
   ]
  },
  {
@@ -352,7 +358,10 @@ export default [
   },
   "avatar": "avatars/cell.jpg?v=15",
   "photos": [
-   "avatars/cell.jpg?v=15"
+   "avatars/cell.jpg?v=15",
+   "avatars/cell-2.jpg?v=15",
+   "avatars/cell-3.jpg?v=15",
+   "avatars/cell-4.jpg?v=15"
   ]
  },
  {
@@ -500,7 +509,8 @@ export default [
   },
   "avatar": "avatars/dan.jpg?v=15",
   "photos": [
-   "avatars/dan.jpg?v=15"
+   "avatars/dan.jpg?v=15",
+   "avatars/dan-2.jpg?v=15"
   ]
  },
  {
@@ -563,7 +573,9 @@ export default [
   },
   "avatar": "avatars/hoi.jpg?v=15",
   "photos": [
-   "avatars/hoi.jpg?v=15"
+   "avatars/hoi.jpg?v=15",
+   "avatars/hoi-2.jpg?v=15",
+   "avatars/hoi-3.jpg?v=15"
   ]
  },
  {
@@ -640,7 +652,10 @@ export default [
   },
   "avatar": "avatars/loop.jpg?v=15",
   "photos": [
-   "avatars/loop.jpg?v=15"
+   "avatars/loop.jpg?v=15",
+   "avatars/loop-2.jpg?v=15",
+   "avatars/loop-3.jpg?v=15",
+   "avatars/loop-4.jpg?v=15"
   ]
  },
  {
@@ -724,7 +739,8 @@ export default [
   },
   "avatar": "avatars/seori.jpg?v=15",
   "photos": [
-   "avatars/seori.jpg?v=15"
+   "avatars/seori.jpg?v=15",
+   "avatars/seori-2.jpg?v=15"
   ]
  }
 ];
