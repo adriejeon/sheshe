@@ -12,9 +12,10 @@ export function generated() {
   const { characters } = JSON.parse(readFileSync(resolve(ROOT, 'design/runtime_character_cards.v1.json'), 'utf8'));
   const cards = characters.map(c => {
     const ext = ['png', 'webp', 'jpg', 'jpeg'].find(e => existsSync(resolve(ROOT, 'public/avatars', `${c.id}.${e}`))) || 'png';
-    return { id: c.id, public_card: c.public_card, own_private_card: c.own_private_card, avatar: `avatars/${c.id}.${ext}?v=4` };
+    return { id: c.id, public_card: c.public_card, own_private_card: c.own_private_card, avatar: `avatars/${c.id}.${ext}?v=7` };
   });
   return {
+    'story.js': banner + readFileSync(resolve(ROOT, 'public/story.js'), 'utf8'),
     'core.js': banner + readFileSync(resolve(ROOT, 'public/core.js'), 'utf8'),
     'cards.js': `${banner}export default ${JSON.stringify(cards, null, 1)};\n`,
   };

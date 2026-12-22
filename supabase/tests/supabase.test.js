@@ -143,13 +143,13 @@ t('AI 입력: 개인톡은 본인 대화만, 단톡에는 비공개 카드가 �
   const f = await fixture({ respond }); try {
     const a = await f.newUser(), b = await f.newUser();
     await send(f.engine, b, '다른 사람의 비밀', { threadId: 'momo' });
-    await send(f.engine, a, '조이에게만 한 말', { threadId: 'joy' });
-    await send(f.engine, a, '모모에게만 한 말', { threadId: 'momo' });
+    await send(f.engine, a, '지민에게만 한 말', { threadId: 'joy' });
+    await send(f.engine, a, '서연에게만 한 말', { threadId: 'momo' });
     const dm = JSON.stringify(seen.at(-1)); assertEquals(seen.at(-1).channel, '개인톡'); assert(seen.at(-1).characters[0].private);
-    assert(dm.includes('모모에게만 한 말')); assert(!dm.includes('조이에게만 한 말')); assert(!dm.includes('다른 사람의 비밀'));
+    assert(dm.includes('서연에게만 한 말')); assert(!dm.includes('지민에게만 한 말')); assert(!dm.includes('다른 사람의 비밀'));
     await send(f.engine, a, '단톡 인사');
     const group = seen.at(-1); assertEquals(group.channel, '단톡'); assertEquals(group.own_private_history, []);
-    assert(group.characters.every(c => !c.private)); assert(!JSON.stringify(group).includes('모모에게만 한 말'));
+    assert(group.characters.every(c => !c.private)); assert(!JSON.stringify(group).includes('서연에게만 한 말'));
   } finally { await f.close(); }
 });
 
@@ -254,4 +254,49 @@ t('추가 발언은 미도착 답장을 취소하고 초기화는 예약 답장�
     assert(!JSON.stringify(seen.at(-1)).includes('대기 1'));
     await f.engine.handle(user,'POST','reset',{});assertEquals((await f.sql('select * from public.sheshe_outbox')).length,0);
   }finally{await f.close();}
+});
+
+t('실사용 자동 대화: 온보딩 뒤 시작·동시 조회 중복 방지·무료 인사·AI 자유 응답',async()=>{
+  let now=Date.now(),calls=0,context;
+  const f=await fixture({stories:true,now:()=>now,respond:async ctx=>{calls++;context=ctx;return {messages:[{speaker:ctx.characters[0].id,text:'무슨 일 있었어?',reply_to:null}],signals:[]};}});
+  try{
+    const user=await f.newUser();let s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,0);assertEquals(s.threads.map(t=>t.id),['group']);
+    s=await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});assertEquals(s.messages.length,0);assertEquals(calls,0);
+    now+=1200;
+    const snapshots=await Promise.all(Array.from({length:5},()=>f.engine.handle(user,'GET','state')));
+    for(const state of snapshots)assertEquals(state.messages.length,1);
+    assert(snapshots[0].messages[0].text.includes('하늘'));assertEquals((await f.sql('select * from public.sheshe_messages')).length,1);
+    s=await send(f.engine,user,'안녕!');assertEquals(calls,0);assertEquals(s.remaining,100);
+    assert(s.messages.some(m=>m.text.includes('하늘 안녕')));
+    s=await send(f.engine,user,'오늘 힘들었어');assertEquals(calls,1);assert(context.story);assert(context.story.relationships.length>0);
+    assert(!JSON.stringify(context.story).includes('우산 두 개'));assert(!JSON.stringify(s).includes('witnessed_memories'));
+    assertEquals((await status(f.engine.handle(user,'POST','scene',{}),410)).code,'AUTOMATIC_STORY');
+    await f.engine.handle(user,'POST','reset',{});s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,0);
+    await assertRejects(()=>f.as('authenticated',user,`select public.sheshe_story_status('${user}')`),Error,'permission denied');
+  }finally{await f.close();}
+});
+
+t('자동 대화 저장은 이전 진행 상태를 비교하고 생성 답장이 대기 중이면 추월하지 않음',async()=>{
+  let now=Date.now();const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5});
+  try{
+    const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'민트',age:22});
+    const old=(await f.rpc('sheshe_story_status',{p_user:user})).story;
+    now+=1200;await f.engine.handle(user,'GET','state');
+    const stale=await f.rpc('sheshe_story_save',{p_user:user,p_expected:old,p_next:old,p_messages:[{sender:'joy',text:'중복되면 안 됨',at:now}]});assertEquals(stale,false);
+    await send(f.engine,user,'안녕!');const paused=await f.rpc('sheshe_story_status',{p_user:user});assert(paused.busyUntil>now);
+    const blocked=await f.rpc('sheshe_story_save',{p_user:user,p_expected:paused.story,p_next:paused.story,p_messages:[{sender:'joy',text:'답장 추월 금지',at:now}]});assertEquals(blocked,false);
+    assert(!(await f.sql('select text from public.sheshe_messages')).some(m=>m.text==='답장 추월 금지'));
+    assertEquals((await f.sql('select calls from public.sheshe_usage')).length,0);
+  }finally{await f.close();}
+});
+
+t('대화명을 설정하기 전에는 기본 이름·상태·사진을 넣지 않고 저장한 프로필은 유지',async()=>{
+ const f=await fixture();try{
+  const user=await f.newUser();let s=await f.engine.handle(user,'GET','state');
+  assertEquals(s.profile.nickname,'');assertEquals(s.profile.status,'');assertEquals(s.profile.avatar,null);
+  await f.sql('update public.sheshe_sessions set profile=$2::jsonb where user_id=$1',[user,JSON.stringify({nickname:'나',status:'오늘도 천천히, 편하게.',age:30,avatar:null,onboarded:false})]);
+  s=await f.engine.handle(user,'GET','state');assertEquals(s.profile.nickname,'');assertEquals(s.profile.age,null);assertEquals(s.profile.status,'');
+  s=await f.engine.handle(user,'POST','profile',{nickname:'제이',status:'집',age:23});
+  assertEquals(s.profile.nickname,'제이');assertEquals(s.profile.status,'집');assertEquals(s.profile.age,23);
+ }finally{await f.close();}
 });

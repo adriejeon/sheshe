@@ -1,54 +1,54 @@
 // 서버(server.mjs)와 정적 배포용 브라우저 백엔드(local-api.js)가 함께 쓰는 순수 로직.
 export const profiles = {
   "momo": [
-    "오늘의 데모 아직 미완성 🎧",
-    "녹음 끝나면 얘기해. 무대보다 일상 얘기가 어려워.",
-    "녹음 쉬는 중"
+    "작업 중",
+    "",
+    "작업 중"
   ],
   "joy": [
-    "촬영보다 NG가 더 많음",
-    "방금 웃긴 거 봤는데. 일단 너한테 말해야겠어.",
-    "편집하다 잠깐"
+    "",
+    "",
+    "잠깐 쉬는 중"
   ],
   "dongdong": [
-    "방금 그 동작 한 번만 더",
-    "무대 밖에선 그냥 강아지 집사야ㅋㅋ",
-    "연습 쉬는 시간"
+    "답장 좀 느려요",
+    "",
+    "쉬는 시간"
   ],
   "musique": [
-    "이 파트는 기타로 들려줄게",
-    "늦게 읽어도 답은 해. 취향 얘기면 조금 길어질지도.",
-    "합주 쉬는 중"
+    "",
+    "",
+    "잠깐 쉬는 중"
   ],
   "cell": [
-    "찍히는 날, 찍는 날",
-    "필름 한 롤에 오늘을 남기는 중. 좋아하는 건 오래 봐.",
+    "연락은 톡으로",
+    "",
     "촬영 대기 중"
   ],
   "jadu": [
-    "주인공 연애보다 내 마감",
-    "말로는 쉬운 장면이 내가 하면 제일 어렵더라.",
-    "콘티 읽는 중"
+    "마감 중",
+    "",
+    "작업 중"
   ],
   "dan": [
-    "오늘도 무대 뒤에서",
-    "어제 하던 이야기, 마저 들려줘. 리허설은 끝났어.",
-    "리허설 쉬는 중"
+    "요즘 바쁨",
+    "",
+    "잠깐 쉬는 중"
   ],
   "hoi": [
-    "착륙하면 읽을게",
-    "답장은 조금 늦어도, 네가 한 말은 기억해.",
-    "이동 대기 중"
+    "답장 늦을 수 있어요",
+    "",
+    "이동 중"
   ],
   "loop": [
-    "밤에 볼륨이 커지는 편",
-    "셋 끝나면 말 많아짐. 아직 안 자면 얘기해ㅋㅋ",
-    "사운드체크 대기 중"
+    "",
+    "",
+    "잠깐 쉬는 중"
   ],
   "seori": [
-    "오늘 연습 끝. 진짜 끝.",
-    "집순이 맞아. 빵 사러 잠깐 나온 거야.",
-    "연습 끝나고 이동 중"
+    "연습 중",
+    "",
+    "이동 중"
   ]
 };
 
@@ -67,7 +67,7 @@ export const replyRhythms = {
 };
 
 export function planDelivery(messages, scene, { now = Date.now(), random = Math.random } = {}) {
-  const active = scenes[typeof scene === 'number' ? scene : 0]?.cast || [];
+  const active = typeof scene === 'object' ? scene.cast : scenes[typeof scene === 'number' ? scene : 0]?.cast || [];
   const lastBySpeaker = new Map();
   const between = ([min, max]) => Math.round(min + Math.max(0, Math.min(1, random())) * (max - min));
   let previous = now;
@@ -83,10 +83,15 @@ export function planDelivery(messages, scene, { now = Date.now(), random = Math.
   });
 }
 
-export const defaultProfile = () => ({ nickname: '나', age: null, status: '오늘도 천천히, 편하게.', avatar: null, onboarded: false });
+export const defaultProfile = () => ({ nickname: '', age: null, status: '', avatar: null, onboarded: false });
 
-// 창작한 고정 대화. 원본 기록 대신 말의 호흡과 주제 전환 방식만 참고한다.
-// 입장/시간 이동 시 저장되는 대화이므로 AI 호출 없이 읽을 수 있다.
+// An unconfigured profile has no inferred name, photo, age or status.
+export const normalizeProfile = profile => profile?.onboarded
+  ? { ...defaultProfile(), ...profile }
+  : defaultProfile();
+
+// 이전 버전의 고정 장면: 호환·회귀 테스트에서만 사용한다.
+// 실제 서비스의 자동 에피소드와 관계성은 story.js를 기준으로 한다.
 export const scenes = [
   { id: 'morning', title: '노동요만 출근함', time: '10:42', topic: '몸만 연습실에 온 사람들', cast: ['momo', 'joy', 'dan', 'dongdong'], next: '점심으로', seed: [
     ['momo', '오늘의 노동요!!', 'music'],
@@ -204,7 +209,7 @@ export function chooseCast(state, text, replySender = null, names = {}) {
   };
   const mentioned = Object.keys(weights).filter(id => mentions(names[id]) || id === replySender);
   if (mentioned.length) return mentioned.slice(0, 2);
-  const pool = scenes[state.scene].cast;
+  const pool = state.cast || scenes[state.scene].cast;
   const signals = detectSignals(text).map(s => s.trait);
   const ranked = [...pool].sort((a, b) => {
     const score = id => signals.reduce((n, trait) => n + (weights[id][trait] || 0), 0);

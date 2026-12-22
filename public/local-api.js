@@ -1,7 +1,8 @@
 // 서버 없는 정적 배포(GitHub Pages)용 백엔드.
 // server.mjs의 /api/* 와 같은 응답을 만들고, 대화는 이 브라우저의 localStorage에만 저장한다.
 // 실제 AI 호출은 키를 숨길 서버가 필요하므로 여기서는 항상 데모 답장을 쓴다.
-import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile, planDelivery } from './core.js';
+import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery } from './core.js';
+import { renderStoryText, createStory, advanceStory, interruptStory, storyView } from './story.js';
 import { cards } from './local-data.js';
 
 const KEY = 'sheshe:state:v1';
@@ -15,23 +16,21 @@ const freshRelations = () => Object.fromEntries(ids.map(id => [id, { familiarity
 
 function addMessage(s, thread, sender, text, { kind = 'text', replyTo = null } = {}) {
   const count = s.messages.filter(m => m.thread_id === thread).length;
-  const [h, m] = scenes[s.scene].time.split(':').map(Number);
-  const minute = (h * 60 + m + Math.floor(count / 8)) % 1440;
-  const time = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  const time = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(new Date());
   if (!(thread in s.threads)) s.threads[thread] = 0;
   const message = { seq: ++s.seq, id: uid('msg'), thread_id: thread, sender, text, kind, reply_to: replyTo, created_at: Date.now(), display_time: time };
   s.messages.push(message);
   return message;
 }
-function seed(s) { for (const [sender, text, kind] of scenes[s.scene].seed) addMessage(s, 'group', sender, text, { kind: kind || 'text' }); }
 function fresh() {
-  const s = { profile: defaultProfile(), aliases: {}, scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, seq: 0, threads: {}, messages: [], relations: freshRelations(), turns: [], feedback: [] };
-  seed(s); return s;
+  const s = { profile: defaultProfile(), aliases: {}, scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, seq: 0, threads: {group:0}, messages: [], story:null, relations: freshRelations(), turns: [], feedback: [] };
+  return s;
 }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && Array.isArray(s.messages) && s.profile && s.threads && scenes[s.scene]) {
+      s.profile=normalizeProfile(s.profile);
       for (const id of ids) s.relations[id] ||= { familiarity: 0, interest: 0, evidence: [], contacted: 0 };
       return s;
     }
@@ -50,17 +49,27 @@ function save(s) {
 }
 function flush(s) {
   const queue = s.outbox || [];
-  for (const m of queue.filter(m => m.deliver_at <= Date.now()).sort((a,b) => a.deliver_at-b.deliver_at))
+  const due=queue.filter(m => m.deliver_at <= Date.now());
+  if(due.some(m=>m.threadId==='group') && s.story && !s.story.finished)s.story.nextAt=Math.max(s.story.nextAt,Date.now()+18000);
+  for (const m of due.sort((a,b) => a.deliver_at-b.deliver_at))
     addMessage(s, m.threadId, m.speaker, m.text, { replyTo: m.reply_to });
   s.outbox = queue.filter(m => m.deliver_at > Date.now());
 }
 function enqueue(s, threadId, messages) {
   s.outbox ||= [];
-  s.outbox.push(...planDelivery(messages, s.scene).map(m => ({ ...m, threadId })));
+  s.outbox.push(...planDelivery(messages, storyView(s.story)).map(m => ({ ...m, threadId })));
+}
+function tickStory(s) {
+  if(!s.profile.onboarded)return;
+  const current=s.story || createStory(Date.now());
+  const busyUntil=Math.max(0,...(s.outbox || []).filter(m=>m.threadId==='group').map(m=>m.deliver_at));
+  const next=advanceStory(current,Date.now(),s.profile.nickname,{busyUntil});
+  s.story=next.state;
+  for(const m of next.messages)addMessage(s,'group',m.sender,m.text);
 }
 function snapshot(s) {
-  flush(s); save(s);
-  const cast = scenes[s.scene].cast;
+  flush(s);tickStory(s);save(s);
+  const scene=storyView(s.story);const cast = scene.cast;
   const messages = s.messages.slice(-1200);
   const threads = Object.entries(s.threads).map(([id, readSeq]) => {
     const own = messages.filter(m => m.thread_id === id);
@@ -70,7 +79,7 @@ function snapshot(s) {
     profile: s.profile, aliases: s.aliases,
     characters: ids.map(id => ({ id, nickname: byId[id].nickname, displayName: s.aliases[id] || byId[id].nickname, age: byId[id].age, job: byId[id].job,
       status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: byId[id].avatar })),
-    threads, messages, pendingReplies: (s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), scene: { ...scenes[s.scene], seed: undefined, day: s.day }, mode: 'demo', remaining: 100,
+    threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt}] : [])], scene, mode: 'demo', remaining: 100,
   };
 }
 function context(s, threadId, cast, text, replyTo, initiating = false) {
@@ -82,10 +91,10 @@ function context(s, threadId, cast, text, replyTo, initiating = false) {
     user_message: text, reply_to: replyTo,
   };
 }
-function updateRelations(s, cast, signals, text) {
+function updateRelations(s, cast, signals, text, attentionTarget=null) {
   for (const id of cast) {
     const r = s.relations[id];
-    let points = signals.reduce((n, sig) => n + (weights[id][sig.trait] || 0), 0);
+    let points = signals.reduce((n, sig) => n + (weights[id][sig.trait] || 0), 0) + (id===attentionTarget ? 2 : 0);
     if (id === 'dongdong' && r.familiarity >= 3 && signals.some(sig => sig.trait === 'direct_interest') && r.evidence.some(e => e.traits?.includes('direct_interest'))) points = -4;
     r.evidence = [...r.evidence, { text: text.slice(0, 180), traits: signals.map(sig => sig.trait) }].slice(-8);
     r.familiarity += 1;
@@ -106,15 +115,17 @@ async function sendMessage(payload) {
   if (threadId !== 'group' && !byId[threadId]) throw new Error('대화방을 찾지 못했어.');
   let s = load();
   if (s.turns.includes(requestId)) return snapshot(s);
-  flush(s);
+  flush(s);tickStory(s);
   s.outbox = (s.outbox || []).filter(m => m.threadId !== threadId);
   const reply = payload.replyTo ? s.messages.find(m => m.id === payload.replyTo && m.thread_id === threadId) : null;
+  const storyTurn=threadId==='group' && s.story ? interruptStory(s.story,Date.now(),text) : null;
+  if(storyTurn)s.story=storyTurn.state;
   addMessage(s, threadId, 'user', text, { replyTo: reply?.id || null });
   s.turns.push(requestId); save(s);
-  const cast = threadId === 'group' ? chooseCast(s, text, reply?.sender || null, names) : [threadId];
-  const turn = demoResponder(context(s, threadId, cast, text, reply?.id || null));
+  const cast = threadId === 'group' ? chooseCast({...s,cast:storyView(s.story).cast}, text, reply?.sender || null, names) : [threadId];
+  const turn = storyTurn?.reply ? {messages:storyTurn.reply.map(([speaker,line])=>({speaker,text:renderStoryText(line,s.profile.nickname),reply_to:null})),signals:detectSignals(text)} : demoResponder(context(s, threadId, cast, text, reply?.id || null));
   enqueue(s, threadId, turn.messages);
-  updateRelations(s, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text);
+  updateRelations(s, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, storyTurn?.attentionTarget);
   s.turn_count += 1;
   if (threadId === 'group') maybeContact(s);
   save(s); return snapshot(s);
@@ -143,17 +154,14 @@ export async function handle(path, body) {
     const id = asText(body.threadId, 40);
     if (id in s.threads) { const latest = s.messages.filter(m => m.thread_id === id).at(-1)?.seq || 0; s.threads[id] = Math.max(s.threads[id], Number.isSafeInteger(body.throughSeq) ? Math.max(0, Math.min(latest, body.throughSeq)) : latest); }
   } else if (path === 'scene') {
-    s.outbox = (s.outbox || []).filter(m => m.threadId !== 'group');
-    const next = (s.scene + 1) % scenes.length;
-    if (next === 0) s.day += 1;
-    s.scene = next; seed(s);
+    throw new Error('대화는 시간에 따라 자연스럽게 이어져.');
   } else if (path === 'feedback') {
     const note = asText(body.note, 1500); if (!note) throw new Error('한마디만 적어줘.');
     s.feedback = [...(s.feedback || []), { favorite: byId[body.favorite] ? body.favorite : null, note, created_at: Date.now() }].slice(-20);
     save(s); return { ok: true };
   } else if (path === 'reset') {
-    Object.assign(s, { scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, threads: {}, messages: [], outbox: [], relations: freshRelations(), turns: [] });
-    seed(s);
+    Object.assign(s, { scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, threads: {group:0}, messages: [], story:null, outbox: [], relations: freshRelations(), turns: [] });
+
   } else throw new Error('찾을 수 없는 요청이야.');
   save(s); return snapshot(s);
 }

@@ -24,7 +24,7 @@ test('고정 시나리오는 AI 호출·호감 증가 없이 저장되고 자유
 });
 
 async function fixture(t,options={}) {
- const store=createStore();const app=createApp({store,mode:'demo',delivery:false,...options});const server=http.createServer(app.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const store=createStore(':memory:',{legacySeed:!options.stories});const app=createApp({store,mode:'demo',delivery:false,stories:false,...options});const server=http.createServer(app.handler);await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.db.close();});const base=`http://127.0.0.1:${server.address().port}`;
  async function client() { const initial=await fetch(base+'/api/state');const cookie=initial.headers.get('set-cookie').split(';')[0];const state=await initial.json(); return {state,async call(path,body){const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,body:await res.json()};}}; }
  return {store,app,base,client};
@@ -34,8 +34,8 @@ test('브라우저별 대화 분리와 프로필·별명 저장',async t=>{
  const {client}=await fixture(t);const a=await client(),b=await client();
  assert.equal(a.state.characters.length,10);assert.equal(a.state.mode,'demo');
  let r=await a.call('/api/profile',{nickname:'테스트',age:30,status:'쉬는 중'});assert.equal(r.body.profile.nickname,'테스트');
- r=await a.call('/api/alias',{characterId:'momo',alias:'모모 언니'});assert.equal(r.body.characters.find(c=>c.id==='momo').displayName,'모모 언니');
- assert.equal((await b.call('/api/state')).body.profile.nickname,'나');
+ r=await a.call('/api/alias',{characterId:'momo',alias:'서연 언니'});assert.equal(r.body.characters.find(c=>c.id==='momo').displayName,'서연 언니');
+ assert.equal((await b.call('/api/state')).body.profile.nickname,'');
  assert.equal((await a.call('/api/profile',{nickname:'테스트',age:17})).status,400);
  assert.equal((await a.call('/api/thread',{characterId:'constructor'})).status,404);
 });
@@ -53,14 +53,14 @@ test('동시 중복 전송은 한 번만 생성하고 한 번만 저장',async t
 });
 
 test('개인톡은 세션과 캐릭터의 대화 범위를 지킴',()=>{
- const store=createStore();try{const a=store.createSession(),b=store.createSession();store.message(a.id,'joy','user','다른 개인톡의 비밀');store.message(b.id,'momo','user','다른 사람의 비밀');store.message(a.id,'momo','user','모모에게만 한 이야기');
- const dm=buildModelContext({store,sessionId:a.id,threadId:'momo',cast:['momo'],text:'안녕',replyTo:null});const json=JSON.stringify(dm);assert.ok(json.includes('모모에게만 한 이야기'));assert.ok(!json.includes('다른 개인톡의 비밀'));assert.ok(!json.includes('다른 사람의 비밀'));assert.ok(dm.characters[0].private);
+ const store=createStore();try{const a=store.createSession(),b=store.createSession();store.message(a.id,'joy','user','다른 개인톡의 비밀');store.message(b.id,'momo','user','다른 사람의 비밀');store.message(a.id,'momo','user','서연에게만 한 이야기');
+ const dm=buildModelContext({store,sessionId:a.id,threadId:'momo',cast:['momo'],text:'안녕',replyTo:null});const json=JSON.stringify(dm);assert.ok(json.includes('서연에게만 한 이야기'));assert.ok(!json.includes('다른 개인톡의 비밀'));assert.ok(!json.includes('다른 사람의 비밀'));assert.ok(dm.characters[0].private);
  const group=buildModelContext({store,sessionId:a.id,threadId:'group',cast:['momo'],text:'안녕',replyTo:null});assert.ok(!group.characters[0].private);assert.deepEqual(group.own_private_history,[]);
  }finally{store.db.close();}
 });
 
-test('대화에 따른 선톡은 생기고 셀은 먼저 연락하지 않음',async t=>{
- const {client}=await fixture(t);const c=await client();for(let i=0;i<3;i++){const r=await c.call('/api/message',{threadId:'group',text:'모모 오늘도 고생했어. 밥은 먹었어?ㅋㅋ',requestId:`first_dm_test_${i}`});assert.equal(r.status,200);}
+test('대화에 따른 선톡은 생기고 채은은 먼저 연락하지 않음',async t=>{
+ const {client}=await fixture(t);const c=await client();for(let i=0;i<3;i++){const r=await c.call('/api/message',{threadId:'group',text:'서연 오늘도 고생했어. 밥은 먹었어?ㅋㅋ',requestId:`first_dm_test_${i}`});assert.equal(r.status,200);}
  const s=(await c.call('/api/state')).body;assert.ok(s.threads.some(t=>t.kind==='dm'));assert.ok(!s.threads.some(t=>t.id==='cell'));assert.ok(s.messages.some(m=>m.thread_id!=='group'&&m.sender!=='user'));
 });
 
@@ -96,8 +96,8 @@ test('캐릭터 생활 리듬에 따라 지연하고 연속 말풍선 간격을 
 
 test('현재 장면에 없는 캐릭터도 이름·답장 지정으로 대화에 참여',async()=>{
  const {chooseCast}=await import('../public/core.js');
- const names={momo:'모모',joy:'조이',dongdong:'동동',dan:'단',seori:'서리'};
- assert.equal(chooseCast({scene:0,turn_count:0},'서리 지금 뭐해?',null,names)[0],'seori');
+ const names={momo:'서연',joy:'지민',dongdong:'다인',dan:'다은',seori:'서아'};
+ assert.equal(chooseCast({scene:0,turn_count:0},'서아 지금 뭐해?',null,names)[0],'seori');
  assert.equal(chooseCast({scene:0,turn_count:0},'그 얘기 좀 해줘','seori',names)[0],'seori');
 });
 
@@ -159,10 +159,10 @@ test('읽은 위치 바로 다음의 첫 메시지를 찾고 기존 unread-only 
 });
 
 test('한 글자 이름을 일반 단어의 일부로 오인하지 않음',async()=>{
- const {chooseCast}=await import('../public/core.js');const names={dan:'단',cell:'셀',seori:'서리'};
+ const {chooseCast}=await import('../public/core.js');const names={dan:'단',cell:'셀',seori:'서아'};
  assert.equal(chooseCast({scene:1,turn_count:0},'일단 얘기해보자',null,names).includes('dan'),false);
  assert.equal(chooseCast({scene:0,turn_count:0},'셀카 봤어?',null,names).includes('cell'),false);
- assert.equal(chooseCast({scene:0,turn_count:0},'서리야 뭐해?',null,names)[0],'seori');
+ assert.equal(chooseCast({scene:0,turn_count:0},'서아야 뭐해?',null,names)[0],'seori');
 });
 
 test('서버를 다시 만들어도 SQLite에 저장한 미도착 답장이 유지됨',async()=>{
@@ -179,4 +179,20 @@ test('서버를 다시 만들어도 SQLite에 저장한 미도착 답장이 유�
    assert.equal(state.messages.filter(m=>m.thread_id==='joy' && m.sender==='joy').length,2);
    assert.equal(state.pendingReplies.length,0);
  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('설정 전 사용자 프로필은 비어 있고 이전 기본값은 설정한 프로필과 구분함',async()=>{
+ const {defaultProfile,normalizeProfile}=await import('../public/core.js');
+ assert.deepEqual(defaultProfile(),{nickname:'',age:null,status:'',avatar:null,onboarded:false});
+ assert.equal(normalizeProfile({nickname:'나',status:'오늘도 천천히, 편하게.',onboarded:false}).nickname,'');
+ const chosen={nickname:'제이',status:'집',age:23,avatar:null,onboarded:true};
+ assert.deepEqual(normalizeProfile(chosen),chosen);
+ assert.equal(normalizeProfile({nickname:'나',onboarded:true}).nickname,'나');
+});
+
+test('기본 프로필 아이콘은 최대 두 글자를 쓰고 이모지·조합 문자를 쪼개지 않음',async()=>{
+ const {profileInitials}=await import('../public/chat-view.js');
+ assert.equal(profileInitials('제이'),'제이');assert.equal(profileInitials('가나다'),'가나');
+ assert.equal(profileInitials('제'),'제');assert.equal(profileInitials(''),'');assert.equal(profileInitials(null),'');
+ assert.equal(profileInitials('🧑‍💻제이'),'🧑‍💻제');assert.equal(profileInitials(' é하늘 '),'é하');
 });

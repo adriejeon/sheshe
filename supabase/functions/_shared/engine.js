@@ -2,32 +2,59 @@
 // 런타임에 의존하지 않는다: rpc(fn, args)와 respond(context)만 주입받는다.
 // userId는 반드시 검증된 토큰에서 온 값이어야 한다(http.js 참고). 본문 값은 신뢰하지 않는다.
 import { AppError, validateTurn } from './ai.js';
-import { profiles, scenes, weights, chooseCast, defaultProfile, planDelivery, replyRhythms } from './generated/core.js';
+import { profiles, scenes, weights, detectSignals, chooseCast, defaultProfile, normalizeProfile, planDelivery, replyRhythms } from './generated/core.js';
+
+import { renderStoryText, createStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel } from './generated/story.js';
 
 const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const times = scenes.map(s => s.time);
 const seedItems = index => scenes[index].seed.map(([sender, text, kind]) => ({ sender, text, kind: kind || 'text' }));
 
-export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100, perDay = 6000, sleep = ms => new Promise(r => setTimeout(r, ms)), busyWaits = 30, delivery = true, now = Date.now, random = Math.random }) {
+export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100, perDay = 6000, sleep = ms => new Promise(r => setTimeout(r, ms)), busyWaits = 30, delivery = true, stories = true, now = Date.now, random = Math.random }) {
   const characters = Object.assign(Object.create(null), Object.fromEntries(cards.map(c => [c.id, c])));
   const characterIds = cards.map(c => c.id);
   const names = Object.fromEntries(cards.map(c => [c.id, c.public_card.nickname]));
-  const ensure = userId => rpc('sheshe_ensure_session', { p_user: userId, p_profile: defaultProfile(), p_characters: characterIds, p_seed: seedItems(0), p_times: times });
+  const ensure = userId => rpc('sheshe_ensure_session', { p_user: userId, p_profile: defaultProfile(), p_characters: characterIds, p_seed: stories ? [] : seedItems(0), p_times: times });
 
+  const sceneFor = state => stories ? storyView(state.story,now()) : { ...scenes[state.scene],seed:undefined,day:state.day };
+  async function tickStory(userId) {
+    if (!stories) return null;
+    const status=await rpc('sheshe_story_status',{p_user:userId});
+    if(!status.profile.onboarded)return status;
+    const current=status.story || createStory(now());
+    const next=advanceStory(current,now(),status.profile.nickname,{busyUntil:status.busyUntil,pending:status.pending});
+    if(JSON.stringify(next.state)!==JSON.stringify(status.story)) {
+      const ok=await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:next.messages});
+      if(ok)status.story=next.state;
+      else return rpc('sheshe_story_status',{p_user:userId});
+    }
+    return status;
+  }
+  async function interrupt(userId,text) {
+    if(!stories)return null;
+    for(let i=0;i<3;i++) {
+      const status=await rpc('sheshe_story_status',{p_user:userId});if(!status.story)return null;
+      const next=interruptStory(status.story,now(),text);
+      if(await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:[],p_interrupt:true}))
+        return next.reply ? {messages:next.reply.map(([speaker,text])=>({speaker,text:renderStoryText(text,status.profile.nickname),reply_to:null})),target:next.attentionTarget} : null;
+    }
+    throw new AppError(409,'대화를 한 번 더 확인해줘.','STORY_BUSY');
+  }
   async function snapshot(userId) {
     await rpc('sheshe_flush_outbox', { p_user: userId });
+    await tickStory(userId);
     const data = await rpc('sheshe_snapshot', { p_user: userId });
-    const state = data.session; const cast = scenes[state.scene].cast; const messages = data.messages;
+    const state = data.session; const cast = sceneFor(state).cast; const messages = data.messages;
     const threads = data.threads.map(thread => {
       const own = messages.filter(m => m.thread_id === thread.id);
       return { id: thread.id, kind: thread.id === 'group' ? 'group' : 'dm', characterId: thread.id === 'group' ? null : thread.id,
         readSeq: thread.read_seq, unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: own.at(-1) || null };
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
-    return { profile: state.profile, aliases: state.aliases,
+    return { profile: normalizeProfile(state.profile), aliases: state.aliases,
       characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
         status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar }; }),
-      pendingReplies: await rpc('sheshe_pending_replies', { p_user: userId }),
-      threads, messages, scene: { ...scenes[state.scene], seed: undefined, day: state.day },
+      pendingReplies: [...await rpc('sheshe_pending_replies', { p_user: userId }), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
+      threads, messages, scene: sceneFor(state),
       mode, remaining: Math.max(0, perUser - (data.calls || 0)),
     };
   }
@@ -35,7 +62,8 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   function buildContext(state, threadId, cast, text, replyTo, history, initiating = false) {
     const isPrivate = threadId !== 'group';
     return {
-      scene: { ...scenes[state.scene], seed: undefined, day: state.day },
+      scene: sceneFor(state),
+      story: stories ? storyContext(state.story,cast,Object.fromEntries(cast.map(id=>[id,attentionLevel(history.relations[id])]))) : null,
       player: { nickname: state.profile.nickname, age: state.profile.age },
       channel: isPrivate ? '개인톡' : '단톡', initiating,
       characters: cast.map(id => isPrivate
@@ -48,7 +76,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     };
   }
 
-  const outgoing = (messages, state) => (delivery ? planDelivery(messages, state.scene, { now: now(), random }) : messages)
+  const outgoing = (messages, state) => (delivery ? planDelivery(messages, stories ? sceneFor(state) : state.scene, { now: now(), random }) : messages)
     .map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to, ...(m.deliver_at ? { deliver_at: m.deliver_at } : {}) }));
 
   async function generate(userId, context) {
@@ -61,10 +89,10 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     return validateTurn(raw, context);
   }
 
-  function relationUpdates(speakers, signals, text, relations) {
+  function relationUpdates(speakers, signals, text, relations, attentionTarget=null) {
     return speakers.map(id => {
       const r = relations[id] || { familiarity: 0, interest: 0, evidence: [] };
-      let delta = signals.reduce((n, s) => n + (weights[id][s.trait] || 0), 0);
+      let delta = signals.reduce((n, s) => n + (weights[id][s.trait] || 0), 0) + (id===attentionTarget ? 2 : 0);
       if (id === 'dongdong' && r.familiarity >= 3 && signals.some(s => s.trait === 'direct_interest') && r.evidence.some(e => e.traits?.includes('direct_interest'))) delta = -4;
       return { id, delta: Math.max(-4, Math.min(3, delta)), entry: { text: text.slice(0, 180), traits: signals.map(s => s.trait) } };
     });
@@ -93,13 +121,15 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     if (turnState.status === 'conflict') throw new AppError(409, '메시지 내용이 바뀌었어. 새로 보내줘.');
     if (turnState.status !== 'run') throw new AppError(409, '메시지를 다시 보내줘.', 'TURN_BUSY');
     try {
-      const cast = threadId === 'group' ? chooseCast(state, text, turnState.reply_sender || null, names) : [threadId];
+      const scripted=threadId==='group' ? await interrupt(userId,text) : null;
+      if(stories)state={...state,...await rpc('sheshe_story_status',{p_user:userId})};
+      const cast = scripted ? [...new Set(scripted.messages.map(m=>m.speaker))] : threadId === 'group' ? chooseCast({...state,cast:stories ? sceneFor(state).cast : undefined}, text, turnState.reply_sender || null, names) : [threadId];
       const history = await rpc('sheshe_context', { p_user: userId, p_thread: threadId, p_cast: cast });
       history.reply_target = turnState.reply_target || null;
-      const turn = await generate(userId, buildContext(state, threadId, cast, text, turnState.reply_to || null, history));
+      const turn = scripted ? {messages:scripted.messages,signals:detectSignals(text)} : await generate(userId, buildContext(state, threadId, cast, text, turnState.reply_to || null, history));
       await rpc('sheshe_complete_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId,
         p_messages: outgoing(turn.messages, state),
-        p_relations: relationUpdates([...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, history.relations), p_times: times });
+        p_relations: relationUpdates([...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, history.relations, scripted?.target), p_times: times });
     } catch (error) {
       await rpc('sheshe_fail_turn', { p_user: userId, p_request_id: requestId }).catch(() => {});
       throw error;
@@ -133,6 +163,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       if (Number.isSafeInteger(body.throughSeq)) await rpc('sheshe_mark_read_through', { p_user: userId, p_thread: asText(body.threadId, 40), p_through: body.throughSeq });
       else await rpc('sheshe_mark_read', { p_user: userId, p_thread: asText(body.threadId, 40) });
     } else if (path === 'scene') {
+      if(stories)throw new AppError(410,'대화는 시간에 따라 자연스럽게 이어져.','AUTOMATIC_STORY');
       const next = (state.scene + 1) % scenes.length;
       await rpc('sheshe_advance_scene', { p_user: userId, p_from: state.scene, p_next: next, p_day_inc: next === 0 ? 1 : 0, p_seed: seedItems(next), p_times: times });
     } else if (path === 'feedback') {
@@ -140,7 +171,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       await rpc('sheshe_add_feedback', { p_user: userId, p_favorite: typeof body.favorite === 'string' && characters[body.favorite] ? body.favorite : null, p_note: note });
       return { ok: true };
     } else if (path === 'reset') {
-      await rpc('sheshe_reset', { p_user: userId, p_characters: characterIds, p_seed: seedItems(0), p_times: times });
+      await rpc('sheshe_reset', { p_user: userId, p_characters: characterIds, p_seed: stories ? [] : seedItems(0), p_times: times });
     } else throw new AppError(404, '찾을 수 없는 요청이야.');
     return snapshot(userId);
   }

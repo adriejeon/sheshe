@@ -49,3 +49,8 @@
 .friend-profile:focus-visible,.friend-chat:focus-visible{outline:2px solid var(--charcoal);outline-offset:3px}
 .friend-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversation-placeholder{font-size:14px;color:var(--muted)}
+
+.avatar-fallback{font-size:14px;letter-spacing:-.5px}
+.avatar-fallback svg{width:48%;height:48%;max-width:32px;max-height:32px}
+.my-card .avatar-fallback,.edit-avatar .avatar-fallback{font-size:26px}
+.friend-profile .friend-name:last-child{margin-bottom:0}

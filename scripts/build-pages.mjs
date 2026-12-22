@@ -23,7 +23,7 @@ if (backend === 'supabase') {
   try { role = JSON.parse(Buffer.from(key.split('.')[1] || '', 'base64url').toString()).role || ''; } catch { /* JWT가 아닌 새 형식 키 */ }
   if (key.startsWith('sb_secret_') || role === 'service_role') throw new Error('비밀 키는 정적 사이트에 넣을 수 없어요. publishable(anon) 키를 쓰세요.');
   metas.push(`<meta name="sheshe-supabase-url" content="${esc(url)}" />`, `<meta name="sheshe-supabase-key" content="${esc(key)}" />`);
-  skip = ['local-api.js', 'core.js'];
+  skip = ['local-api.js', 'core.js', 'story.js'];
 }
 
 rmSync(OUT, { recursive: true, force: true });
@@ -34,7 +34,7 @@ if (backend === 'local') {
   const { characters } = JSON.parse(readFileSync(resolve(ROOT, 'design/runtime_character_cards.v1.json'), 'utf8'));
   const cards = characters.map(c => {
     const ext = ['png', 'webp', 'jpg', 'jpeg'].find(e => existsSync(resolve(PUBLIC, 'avatars', `${c.id}.${e}`))) || 'png';
-    return { id: c.id, nickname: c.public_card.nickname, age: c.public_card.age, job: c.public_card.job, avatar: `avatars/${c.id}.${ext}?v=4` };
+    return { id: c.id, nickname: c.public_card.nickname, age: c.public_card.age, job: c.public_card.job, avatar: `avatars/${c.id}.${ext}?v=7` };
   });
   writeFileSync(resolve(OUT, 'local-data.js'), `export const cards = ${JSON.stringify(cards, null, 1)};\n`);
 }
