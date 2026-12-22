@@ -183,10 +183,10 @@ test('서버를 다시 만들어도 SQLite에 저장한 미도착 답장이 유�
 
 test('설정 전 사용자 프로필은 비어 있고 이전 기본값은 설정한 프로필과 구분함',async()=>{
  const {defaultProfile,normalizeProfile}=await import('../public/core.js');
- assert.deepEqual(defaultProfile(),{nickname:'',age:null,status:'',avatar:null,onboarded:false});
+ assert.deepEqual(defaultProfile(),{nickname:'',age:null,status:'',avatar:null,photos:[],onboarded:false});
  assert.equal(normalizeProfile({nickname:'나',status:'오늘도 천천히, 편하게.',onboarded:false}).nickname,'');
  const chosen={nickname:'제이',status:'집',age:23,avatar:null,onboarded:true};
- assert.deepEqual(normalizeProfile(chosen),chosen);
+ assert.deepEqual(normalizeProfile(chosen),{...chosen,photos:[]});
  assert.equal(normalizeProfile({nickname:'나',onboarded:true}).nickname,'나');
 });
 
@@ -195,4 +195,18 @@ test('기본 프로필 아이콘은 최대 두 글자를 쓰고 이모지·조�
  assert.equal(profileInitials('제이'),'제이');assert.equal(profileInitials('가나다'),'가나');
  assert.equal(profileInitials('제'),'제');assert.equal(profileInitials(''),'');assert.equal(profileInitials(null),'');
  assert.equal(profileInitials('🧑‍💻제이'),'🧑‍💻제');assert.equal(profileInitials(' é하늘 '),'é하');
+});
+
+test('여러 사용자 프로필 사진의 순서·대표 사진·삭제가 유지되고 다른 사용자에게 노출되지 않음',async t=>{
+ const {client}=await fixture(t);const a=await client(),b=await client();
+ const photos=['data:image/jpeg;base64,AA==','data:image/png;base64,AQ==','data:image/webp;base64,Ag=='];
+ let r=await a.call('/api/profile',{nickname:'사진테스트',photos});assert.equal(r.status,200);
+ assert.deepEqual(r.body.profile.photos,photos);assert.equal(r.body.profile.avatar,photos[0]);
+ r=await a.call('/api/profile',{nickname:'새 이름'});assert.deepEqual(r.body.profile.photos,photos);
+ r=await a.call('/api/profile',{nickname:'새 이름',photos:[photos[2],photos[0]]});assert.equal(r.body.profile.avatar,photos[2]);
+ assert.equal((await a.call('/api/profile',{nickname:'새 이름',photos:[...photos,...photos]})).status,400);
+ assert.deepEqual((await a.call('/api/state')).body.profile.photos,[photos[2],photos[0]]);
+ assert.deepEqual((await b.call('/api/state')).body.profile.photos,[]);
+ r=await a.call('/api/profile',{nickname:'새 이름',photos:[]});assert.deepEqual(r.body.profile.photos,[]);assert.equal(r.body.profile.avatar,null);
+ assert.ok(r.body.characters.every(c=>c.photos.length>=1&&c.photos.length<=4&&c.photos[0]===c.avatar));
 });

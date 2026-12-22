@@ -2,6 +2,7 @@
 // 런타임에 의존하지 않는다: rpc(fn, args)와 respond(context)만 주입받는다.
 // userId는 반드시 검증된 토큰에서 온 값이어야 한다(http.js 참고). 본문 값은 신뢰하지 않는다.
 import { AppError, validateTurn } from './ai.js';
+import { profilePhotoUpdate } from './generated/photo-gallery.js';
 import { profiles, scenes, weights, detectSignals, chooseCast, defaultProfile, normalizeProfile, planDelivery, replyRhythms } from './generated/core.js';
 
 import { renderStoryText, createStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel } from './generated/story.js';
@@ -52,7 +53,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
     return { profile: normalizeProfile(state.profile), aliases: state.aliases,
       characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
-        status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar }; }),
+        status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar, photos: characters[id].photos || [characters[id].avatar] }; }),
       pendingReplies: [...await rpc('sheshe_pending_replies', { p_user: userId }), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
       threads, messages, scene: sceneFor(state),
       mode, remaining: Math.max(0, perUser - (data.calls || 0)),
@@ -150,9 +151,9 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       if (!nickname) throw new AppError(400, '대화명을 한 글자 이상 적어줘.');
       const age = body.age === '' || body.age == null ? null : Number(body.age);
       if (age !== null && (!Number.isInteger(age) || age < 18 || age > 99)) throw new AppError(400, '성인만 참여할 수 있어. 나이를 확인해줘.');
-      const avatar = body.avatar == null ? state.profile.avatar : body.avatar;
-      if (avatar && (typeof avatar !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(avatar) || avatar.length > 260000)) throw new AppError(400, '사진 크기가 너무 커. 다른 사진으로 골라줘.');
-      await rpc('sheshe_set_profile', { p_user: userId, p_profile: { ...state.profile, nickname, age, status: asText(body.status, 80), avatar, onboarded: true } });
+      let photoUpdate;
+      try { photoUpdate = profilePhotoUpdate(body, state.profile); } catch (error) { throw new AppError(400, error.message); }
+      await rpc('sheshe_set_profile', { p_user: userId, p_profile: { ...state.profile, nickname, age, status: asText(body.status, 80), ...photoUpdate, onboarded: true } });
     } else if (path === 'alias') {
       if (typeof body.characterId !== 'string' || !characters[body.characterId]) throw new AppError(400, '친구를 찾을 수 없어.');
       await rpc('sheshe_set_alias', { p_user: userId, p_character: body.characterId, p_alias: asText(body.alias, 20) });

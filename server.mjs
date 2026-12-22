@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
+import { profilePhotoUpdate } from './public/photo-gallery.js';
 import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery, replyRhythms } from "./public/core.js";
 import { AppError, parse, createOpenAIResponder, validateTurn } from "./supabase/functions/_shared/ai.js";
 
@@ -103,7 +104,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     const card = characters[id].public_card;
     return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
       status: profiles[id][0], bio: profiles[id][1], presence: sceneFor(state).cast.includes(id) ? profiles[id][2] : '잠시 자리 비움',
-      active: sceneFor(state).cast.includes(id), avatar: avatarPath(id),
+      active: sceneFor(state).cast.includes(id), avatar: avatarPath(id), photos: (characters[id].photos || [`avatars/${id}.jpg`]).map(p=>`/${p}?v=15`),
     };
   }
   function flush(sid) {
@@ -279,9 +280,8 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
             if (!nickname) throw new AppError(400, '대화명을 한 글자 이상 적어줘.');
             const age = body.age === '' || body.age == null ? null : Number(body.age);
             if (age !== null && (!Number.isInteger(age) || age < 18 || age > 99)) throw new AppError(400, '성인만 참여할 수 있어. 나이를 확인해줘.');
-            const avatar = body.avatar == null ? state.profile.avatar : body.avatar;
-            if (avatar && (typeof avatar !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(avatar) || avatar.length > 260000)) throw new AppError(400, '사진 크기가 너무 커. 다른 사진으로 골라줘.');
-            const profile = { ...store.session(sid).profile, nickname, age, status: asText(body.status, 80), avatar, onboarded: true };
+            const photoUpdate = profilePhotoUpdate(body, state.profile);
+            const profile = { ...store.session(sid).profile, nickname, age, status: asText(body.status, 80), ...photoUpdate, onboarded: true };
             store.sql('UPDATE sessions SET profile=? WHERE id=?', JSON.stringify(profile), sid);
           } else if (url.pathname === '/api/alias') {
             if (!characters[body.characterId]) throw new AppError(400, '친구를 찾을 수 없어.');
@@ -332,7 +332,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
   return { handler, store, snapshot, sendMessage, mode: isDemo ? 'demo' : 'live' };
 }
 
-function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=7`; return `/avatars/${id}.png`; }
+function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=15`; return `/avatars/${id}.png`; }
 function json(res, status, body) { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); }
 async function readBody(req) {
   let length = 0; const chunks = [];

@@ -150,6 +150,30 @@ npm test
 
 사용자가 설정하기 전의 프로필은 대화명·상태 메시지·사진이 비어 있다. 이전 버전의 미설정 기본값도 읽을 때 비워서 보여주고, 사용자가 저장한 프로필은 유지한다. 기본 아이콘은 대화명의 최대 두 글자를 표시하며, 이모지나 결합 문자를 중간에서 자르지 않는다. 캐릭터 이름과 상태 문구는 일상적으로 정리했고 여성스러운 단발·중단발·긴머리를 섞은 프로필 사진으로 교체했다. 얼굴별 프롬프트와 파일 경로는 public/avatars/prompts.md에 기록한다.
 
-### 사진 개성 보완 · v0.7
+### 사진 재제작 · v0.8
 
-단발 3명·중단발 3명·긴머리 4명으로 구성했다. 얼굴형·눈의 크기와 간격·눈매·코·입술·미소를 각각 다르게 지정하고 샤기컷·울프컷·픽시컷은 제외했다. 비교 이미지는 design/assets/portraits/cast-v0.7.jpg, 생성 프롬프트는 public/avatars/prompts.md에 있다.
+최신 여자 아이돌의 공개 뷰티 사진을 먼저 확인하고, 얼굴을 복제하지 않은 새로운 가상 인물 10명을 제작했다. 조화로운 이목구비와 아름다운 인상을 우선하고 눈매·얼굴 길이·입술·표정·헤어스타일로 차이를 준다. 단발 3명·중단발 3명·긴머리 4명이며 동물상은 인간 얼굴의 인상으로 표현한다. 참고 자료와 해석은 design/portrait-references.v0.8.md, 비교 이미지는 design/assets/portraits/cast-v0.8.jpg, 정확한 생성 프롬프트는 public/avatars/prompts.md에 있다.
+
+### 얼굴 구분 보완 · v0.9
+
+지민·다인·다은·서아·지우를 새로 제작했다. 얼굴 길이와 볼·턱 비율, 눈꺼풀 선과 눈매, 눈썹, 코, 입매를 인물별로 구분한다. 나머지 5명의 사진과 모든 캐릭터의 이름·나이·성격·관계 설정은 유지한다. 전체 비교는 design/assets/portraits/cast-v0.9.jpg, 주요 3명 비교는 design/assets/portraits/trio-v0.9.jpg, 설계 기준은 design/portrait-distinction.v0.9.md에 있다.
+
+### 얼굴 비율 보완 · v0.10
+
+지민의 볼·턱 아래 볼륨을 줄이고 다은의 중안부·아래 얼굴을 짧고 균형 있게 편집했다. 다른 8명의 사진은 유지한다. 전체 비교: design/assets/portraits/cast-v0.10.jpg. 정확한 편집 프롬프트: public/avatars/prompts.md.
+
+### 판타지 AI 인플루언서 프로필 · v0.11
+
+사용자 요청에 따라 전원 사진을 초현실적으로 화려한 럭셔리 AI 인플루언서 미감으로 새로 제작했다. 인물별 얼굴 구조·눈매·입매·헤어·색감을 구분한다. 전체 비교는 design/assets/portraits/cast-v0.11.jpg, 제작 기준은 design/portrait-direction.v0.11.md, 정확한 프롬프트는 public/avatars/prompts.md에 있다.
+
+### 얼굴과 일상 스타일 · v0.12
+
+v0.11의 판타지 수준 얼굴을 보존하는 이미지 편집으로 옷·헤어·액세서리·배경을 평범한 일상 스타일로 변경했다. 전체 비교: design/assets/portraits/cast-v0.12.jpg. 편집 입력 원본: design/assets/portraits/archive-v0.11/. 정확한 프롬프트: public/avatars/prompts.md.
+
+### 자연스러운 실사 프로필 · v0.13
+
+인물별 인상과 일상복을 유지하면서 눈·홍채 크기, 턱 비율, 피부 질감과 광택을 실제 사람의 사진처럼 조정했다. 전체 비교: design/assets/portraits/cast-v0.13.jpg. 정확한 편집 프롬프트: public/avatars/prompts.md.
+
+### 얼굴·각도·구도 구분 · v0.14
+
+10명을 각각 새로운 얼굴 구조와 촬영 구성으로 재제작했다. 셀카·전신·상반신·측면·앉은 자세·어깨 너머 사진을 섞고, 카메라 높이·시선·화면 배치도 구분한다. 전체 비교는 design/assets/portraits/cast-v0.14.jpg, 계획은 design/portrait-plan.v0.14.md, 최종 프롬프트는 public/avatars/prompts.md에 있다.

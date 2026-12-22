@@ -84,12 +84,14 @@ export function planDelivery(messages, scene, { now = Date.now(), random = Math.
   });
 }
 
-export const defaultProfile = () => ({ nickname: '', age: null, status: '', avatar: null, onboarded: false });
+export const defaultProfile = () => ({ nickname: '', age: null, status: '', avatar: null, photos: [], onboarded: false });
 
 // An unconfigured profile has no inferred name, photo, age or status.
-export const normalizeProfile = profile => profile?.onboarded
-  ? { ...defaultProfile(), ...profile }
-  : defaultProfile();
+export const normalizeProfile = profile => {
+ if (!profile?.onboarded) return defaultProfile();
+ const photos = [...new Set((Array.isArray(profile.photos) ? profile.photos : profile.avatar ? [profile.avatar] : []).filter(p => typeof p === 'string' && p))].slice(0,4);
+ return { ...defaultProfile(), ...profile, photos, avatar:photos[0] || null };
+};
 
 // 이전 버전의 고정 장면: 호환·회귀 테스트에서만 사용한다.
 // 실제 서비스의 자동 에피소드와 관계성은 story.js를 기준으로 한다.

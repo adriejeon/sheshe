@@ -300,3 +300,18 @@ t('대화명을 설정하기 전에는 기본 이름·상태·사진을 넣지 �
   assertEquals(s.profile.nickname,'제이');assertEquals(s.profile.status,'집');assertEquals(s.profile.age,23);
  }finally{await f.close();}
 });
+
+t('멀티 프로필 사진은 순서·대표·삭제를 저장하고 4장 제한과 사용자 분리를 지킴',async()=>{
+ const f=await fixture();try{
+  const a=await f.newUser(),b=await f.newUser();
+  const photos=['data:image/jpeg;base64,AA==','data:image/png;base64,AQ==','data:image/webp;base64,Ag=='];
+  let s=await f.engine.handle(a,'POST','profile',{nickname:'사진테스트',photos});assertEquals(s.profile.photos,photos);assertEquals(s.profile.avatar,photos[0]);
+  s=await f.engine.handle(a,'POST','profile',{nickname:'새 이름'});assertEquals(s.profile.photos,photos);
+  s=await f.engine.handle(a,'POST','profile',{nickname:'새 이름',photos:[photos[2],photos[0]]});assertEquals(s.profile.avatar,photos[2]);
+  await status(f.engine.handle(a,'POST','profile',{nickname:'새 이름',photos:[...photos,...photos]}),400);
+  assertEquals((await f.engine.handle(a,'GET','state')).profile.photos,[photos[2],photos[0]]);
+  assertEquals((await f.engine.handle(b,'GET','state')).profile.photos,[]);
+  s=await f.engine.handle(a,'POST','profile',{nickname:'새 이름',photos:[]});assertEquals(s.profile.photos,[]);assertEquals(s.profile.avatar,null);
+  assert(s.characters.every(c=>c.photos.length>=1&&c.photos.length<=4&&c.photos[0]===c.avatar));
+ }finally{await f.close();}
+});

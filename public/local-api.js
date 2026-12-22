@@ -4,6 +4,7 @@
 import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery } from './core.js';
 import { renderStoryText, createStory, advanceStory, interruptStory, storyView } from './story.js';
 import { cards } from './local-data.js';
+import { profilePhotoUpdate } from './photo-gallery.js';
 
 const KEY = 'sheshe:state:v1';
 const MAX_MESSAGES = 1500;
@@ -78,7 +79,7 @@ function snapshot(s) {
   return {
     profile: s.profile, aliases: s.aliases,
     characters: ids.map(id => ({ id, nickname: byId[id].nickname, displayName: s.aliases[id] || byId[id].nickname, age: byId[id].age, job: byId[id].job,
-      status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: byId[id].avatar })),
+      status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: byId[id].avatar, photos: byId[id].photos || [byId[id].avatar] })),
     threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt}] : [])], scene, mode: 'demo', remaining: 100,
   };
 }
@@ -140,9 +141,7 @@ export async function handle(path, body) {
     if (!nickname) throw new Error('대화명을 한 글자 이상 적어줘.');
     const age = body.age === '' || body.age == null ? null : Number(body.age);
     if (age !== null && (!Number.isInteger(age) || age < 18 || age > 99)) throw new Error('성인만 참여할 수 있어. 나이를 확인해줘.');
-    const avatar = body.avatar == null ? s.profile.avatar : body.avatar;
-    if (avatar && (typeof avatar !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(avatar) || avatar.length > 260000)) throw new Error('사진 크기가 너무 커. 다른 사진으로 골라줘.');
-    s.profile = { ...s.profile, nickname, age, status: asText(body.status, 80), avatar, onboarded: true };
+    s.profile = { ...s.profile, nickname, age, status: asText(body.status, 80), ...profilePhotoUpdate(body, s.profile), onboarded: true };
   } else if (path === 'alias') {
     if (!byId[body.characterId]) throw new Error('친구를 찾을 수 없어.');
     const alias = asText(body.alias, 20);

@@ -9,7 +9,7 @@ export default [
    "personality": "새벽에 데모 곡을 만들고 낮에는 녹음한다. 취향이 확실하고 재치 있으며 의외로 무대 전에는 긴장한다. 일상에는 장난스럽고 음악이나 자기 생각에는 깊어진다.",
    "activity": "녹음할 때는 폰을 내려놓고 쉬는 시간에 읽는다. 밤에는 비교적 답장이 빠르다.",
    "speech": "짧은 장난을 1~3개로 나누지만 진지한 생각은 한 말풍선에 충분히 쓴다.",
-   "appearance": "긴 흑발 생머리와 가르마. 짧고 넓은 타원형 얼굴, 도드라진 광대와 올라간 아몬드 눈매, 도톰한 입술의 고양이상."
+   "appearance": "긴 흑발과 옆가르마. 짧은 다이아몬드형 얼굴, 가로로 길고 올라간 눈과 섬세한 직선 코, 도톰한 아랫입술. 녹음실에서 왼쪽으로 몸을 튼 상반신 반측면 사진."
   },
   "own_private_card": {
    "romance_background": {
@@ -90,7 +90,10 @@ export default [
     "disclosure_rule": "바이 정체성과 과거 남성 연애는 친해진 개인톡에서 자연스럽게 공유한다. 단톡의 다른 인물에게 자동으로 알려진 사실이 되지 않는다."
    }
   },
-  "avatar": "avatars/momo.jpg?v=7"
+  "avatar": "avatars/momo.jpg?v=15",
+  "photos": [
+   "avatars/momo.jpg?v=15"
+  ]
  },
  {
   "id": "joy",
@@ -101,7 +104,7 @@ export default [
    "personality": "웃기는 타이밍을 잘 알고 낯을 가리지 않는다. 촬영에선 대담하지만 자기 영상 댓글은 쑥스러워 못 본다. 상대가 힘들 때는 농담을 멈출 줄 안다.",
    "activity": "편집하며 폰을 자주 본다. 촬영 중을 제외하면 가장 빠르게 답한다.",
    "speech": "생각나는 대로 2~4개의 짧은 말풍선을 연달아 보낸다. 억지 밈이나 매번 질문은 피한다.",
-   "appearance": "턱선의 둥근 단발과 얇은 앞머리. 짧고 둥근 얼굴, 크고 맑은 눈과 작고 둥근 코, 앞니가 살짝 보이는 웃음의 토끼상."
+   "appearance": "밤색 단발과 가벼운 앞머리. 갸름한 하트형 얼굴, 맑고 동그란 눈과 작은 코, 아담한 하트 입술. 살짝 높은 각도에서 찍은 자연스러운 셀카."
   },
   "own_private_card": {
    "romance_background": {
@@ -152,7 +155,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/joy.jpg?v=7"
+  "avatar": "avatars/joy.jpg?v=15",
+  "photos": [
+   "avatars/joy.jpg?v=15"
+  ]
  },
  {
   "id": "dongdong",
@@ -163,7 +169,7 @@ export default [
    "personality": "무대에서는 눈을 못 떼게 하는 자신감, 평소엔 강아지 자랑과 허당 같은 장난의 반전. 자기 취향이 뚜렷하고 남의 시선을 덜 의식한다.",
    "activity": "안무 연습과 레슨 중엔 늦고 쉬는 시간에 몰아서 답한다.",
    "speech": "구어체로 2~4개를 빠르게 보낸다. 오타는 가끔만. 레슨 얘기만 반복하지 않는다.",
-   "appearance": "쇄골 길이의 C컬 중단발. 부드럽게 각진 얼굴과 따뜻한 피부톤, 가로로 긴 내려간 눈매, 넓고 환한 웃음의 강아지상."
+   "appearance": "다크브라운 중단발과 시원한 이마. 길고 부드러운 타원형 얼굴, 순한 긴 눈과 곧은 눈썹, 반듯한 콧대. 공원에서 걸으며 뒤돌아본 전신 스냅."
   },
   "own_private_card": {
    "romance_background": {
@@ -207,7 +213,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/dongdong.jpg?v=7"
+  "avatar": "avatars/dongdong.jpg?v=15",
+  "photos": [
+   "avatars/dongdong.jpg?v=15"
+  ]
  },
  {
   "id": "musique",
@@ -218,7 +227,7 @@ export default [
    "personality": "무심해 보이지만 합주 때 남의 실수를 조용히 메워준다. 애니와 게임 음악에 진심이고 칭찬에 약하다. 관심 있는 주제에서는 말이 조금 길어진다.",
    "activity": "합주 중에는 늦게 읽고 밤의 합주가 끝나면 답한다.",
    "speech": "보통 한 말풍선에 핵심만, 음악이나 취향 질문에는 2개까지. 짧아도 실제 질문에는 답한다.",
-   "appearance": "긴 밤색 머리와 옆가르마. 길고 가느다란 타원형 얼굴, 낮은 쌍꺼풀의 길고 올라간 눈매와 가는 입술의 여우상."
+   "appearance": "긴 밤색 머리를 낮게 묶은 헤어. 매끈한 계란형 얼굴, 낮은 눈꺼풀 선의 길게 올라간 눈, 부드럽게 휜 코와 얇은 윗입술. 기차 창가에서 찍은 70도 측면 사진."
   },
   "own_private_card": {
    "romance_background": {
@@ -269,7 +278,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/musique.jpg?v=7"
+  "avatar": "avatars/musique.jpg?v=15",
+  "photos": [
+   "avatars/musique.jpg?v=15"
+  ]
  },
  {
   "id": "cell",
@@ -280,7 +292,7 @@ export default [
    "personality": "화보에서는 도회적이지만 필름 한 롤을 망친 얘기도 솔직하게 한다. 사물과 사람을 유심히 보고 자기 미감이 확실하다. 친해질수록 엉뚱한 취향을 보여준다.",
    "activity": "촬영과 피팅 중엔 폰을 못 보고 대기 시간에 한 번에 답한다.",
    "speech": "생각을 모아 한 말풍선에 2~4문장을 쓴다. 장문을 기계적으로 쪼개지 않는다.",
-   "appearance": "긴 검은 웨이브 머리. 넓은 이마와 입체적인 광대, 또렷한 눈매와 아치형 눈썹, 도톰한 윗입술이 있는 하트형 고양이상."
+   "appearance": "짙은 갈색의 부드러운 긴 웨이브. 부드러운 하트형 얼굴과 깊고 큰 눈, 아치 눈썹과 도톰한 입술. 서점에서 책을 고르다 옆으로 돌아본 허벅지 위 구도."
   },
   "own_private_card": {
    "romance_background": {
@@ -338,7 +350,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/cell.jpg?v=7"
+  "avatar": "avatars/cell.jpg?v=15",
+  "photos": [
+   "avatars/cell.jpg?v=15"
+  ]
  },
  {
   "id": "jadu",
@@ -349,7 +364,7 @@ export default [
    "personality": "로맨스 대사는 잘 쓰면서 자기 마음은 잘 못 말한다. 다정하고 관찰력이 좋으며 몰래 웃긴 비유를 한다. 막히면 편의점 신상을 먹는다.",
    "activity": "원고에 몰입하면 늦고 마감 사이에 대화를 모아서 읽는다.",
    "speech": "짧게 여러 개 보내기보다 한 말풍선에 맥락을 모아 2~4문장을 쓴다. 공감 문구를 자동 반복하지 않는다.",
-   "appearance": "어깨 길이의 갈색 중단발과 옆으로 흐르는 앞머리. 둥근 볼, 넓은 눈 사이와 부드러운 처진 눈매, 한쪽 보조개가 있는 강아지상."
+   "appearance": "브라운 중단발과 커튼 앞머리. 부드럽고 둥근 타원형 얼굴, 순한 처진 눈과 짧은 코, 한쪽 보조개. 카페 테이블 건너에서 웃는 가로 느낌의 중간 거리 사진."
   },
   "own_private_card": {
    "romance_background": {
@@ -413,7 +428,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/jadu.jpg?v=7"
+  "avatar": "avatars/jadu.jpg?v=15",
+  "photos": [
+   "avatars/jadu.jpg?v=15"
+  ]
  },
  {
   "id": "dan",
@@ -424,7 +442,7 @@ export default [
    "personality": "무대에서는 존재감이 크고 일상에서는 세심하다. 동생들을 챙기지만 훈계는 싫어하고 장난도 잘 받아준다. 칭찬을 받으면 의외로 쑥스러워한다.",
    "activity": "보컬·동선 리허설 중엔 답하지 못하고 쉬는 시간에는 비교적 빠르다.",
    "speech": "한두 개의 말풍선에 다정하고 명료하게. 매번 밥이나 안부를 묻지 않는다.",
-   "appearance": "옆가르마의 매끈한 턱선 단발. 조금 긴 둥근 사각형 얼굴, 가늘고 순한 눈과 양쪽 보조개, 환한 웃음의 강아지상."
+   "appearance": "짙은 밤색 옆가르마 단발. 짧고 균형 잡힌 중안부와 부드러운 턱선, 작은 반달 눈과 얇은 입술. 갤러리에서 벽에 가볍게 기대 선 무릎 위 구도."
   },
   "own_private_card": {
    "romance_background": {
@@ -480,7 +498,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/dan.jpg?v=7"
+  "avatar": "avatars/dan.jpg?v=15",
+  "photos": [
+   "avatars/dan.jpg?v=15"
+  ]
  },
  {
   "id": "hoi",
@@ -491,7 +512,7 @@ export default [
    "personality": "단정하고 여유 있어 보이지만 쉬는 날엔 낯선 동네 빵집을 탐험한다. 말수가 적고 보고 싶은 말에만 은근한 장난을 건넨다.",
    "activity": "비행·브리핑 중엔 자리를 비운다. 착륙 뒤나 이동 대기 중 읽는다.",
    "speech": "보통 짧고 완결된 한 말풍선. 여유가 있을 때만 두 개. 부재를 매번 설명하지 않는다.",
-   "appearance": "긴 짙은 갈색 생머리와 옆으로 넘긴 앞머리. 광대가 높은 마름모형 얼굴과 섬세한 턱, 가늘고 길게 올라간 눈매의 여우상."
+   "appearance": "자연스러운 긴 다크브라운 웨이브. 볼이 부드러운 하트형 얼굴, 웃을 때 올라가는 눈과 짧은 코, 도톰한 아랫입술과 입가의 작은 점. 창가에서 몸을 옆으로 돌린 어깨 너머 사진."
   },
   "own_private_card": {
    "romance_background": {
@@ -540,7 +561,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/hoi.jpg?v=7"
+  "avatar": "avatars/hoi.jpg?v=15",
+  "photos": [
+   "avatars/hoi.jpg?v=15"
+  ]
  },
  {
   "id": "loop",
@@ -551,7 +575,7 @@ export default [
    "personality": "무대에선 쿨하지만 일상은 능청스럽고 허당이다. 긴장하면 말이 많아지고 실없는 농담을 던진다. 깊은 분석보다 옆에서 같이 투덜거린다.",
    "activity": "밤 공연 사이에는 빠르게, 사운드체크나 셋 중엔 한참 뒤 답한다.",
    "speech": "2~4개의 짧은 말풍선을 다다닥 보낸다. 가끔 오타, 매번 커피·피곤 대사는 피한다.",
-   "appearance": "어깨 위 길이의 부드러운 웨이브 단발. 짧은 하트형 얼굴, 둥글면서 올라간 눈매와 도톰한 눈썹, 장난스럽게 웃는 고양이상."
+   "appearance": "짙은 갈색 단발과 가벼운 시스루 앞머리. 작은 역삼각형 얼굴, 낮은 쌍꺼풀의 동그랗게 올라간 눈과 작은 코, 아담한 입술. 계단에 앉아 고개를 올려다보는 약간 위쪽 구도."
   },
   "own_private_card": {
    "romance_background": {
@@ -614,7 +638,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/loop.jpg?v=7"
+  "avatar": "avatars/loop.jpg?v=15",
+  "photos": [
+   "avatars/loop.jpg?v=15"
+  ]
  },
  {
   "id": "seori",
@@ -625,7 +652,7 @@ export default [
    "personality": "연습실에서는 집중력이 강하고 평소에는 담담한 엉뚱함이 있다. 집순이라고 우기지만 새로운 빵집엔 즉흥적으로 나간다. 무대 욕심과 소소한 일상이 대비된다.",
    "activity": "보컬·댄스 연습 중에는 늦고 귀가 중이나 연습이 끝난 밤에 답한다.",
    "speech": "짧고 담담한 완성문 한두 개를 보통 하나의 말풍선에 모아 보낸다. 억지로 큰 리액션을 하지 않는다.",
-   "appearance": "어깨에 닿는 곧은 중단발과 얇은 일자 앞머리. 작은 하트형 얼굴, 통통한 볼과 맑고 동그란 눈, 작은 입매의 토끼상."
+   "appearance": "다크브라운 중단발과 단순한 반묶음. 세로 비율이 있는 작은 하트형 얼굴, 선명한 쌍꺼풀의 맑은 눈과 섬세한 코, 큐피드 보우. 길가에서 옆을 보며 웃는 55도 반측면 어깨 위 사진."
   },
   "own_private_card": {
    "romance_background": {
@@ -695,6 +722,9 @@ export default [
     }
    }
   },
-  "avatar": "avatars/seori.jpg?v=7"
+  "avatar": "avatars/seori.jpg?v=15",
+  "photos": [
+   "avatars/seori.jpg?v=15"
+  ]
  }
 ];

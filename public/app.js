@@ -1,4 +1,5 @@
 import { firstUnread, nearBottom, profileInitials } from './chat-view.js';
+import { profilePhotos, photoIndex, MAX_PROFILE_PHOTOS } from './photo-gallery.js';
 const $ = (s, root = document) => root.querySelector(s);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths = {
@@ -18,7 +19,7 @@ const paths = {
 };
 function icon(name, size=21) { return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.chat}"/>${name === 'friends' ? '<circle cx="9" cy="7" r="4"/>' : ''}</svg>`; }
 const ib = (name, action, label, attrs='') => { const extraClass=/class="([^"]*)"/.exec(attrs)?.[1] || ''; return `<button type="button" class="icon-button ${extraClass}" data-action="${action}" aria-label="${label}" title="${label}" ${attrs.replace(/class="[^"]*"/,'')}>${icon(name)}</button>`; };
-let state, tab='chats', selected=null, search='', showSearch=false, pending=null, failed=null, replyTo=null, emojiOpen=false, mediaOpen=false, modal=null, modalError='', uploadAvatar=null;
+let state, tab='chats', selected=null, search='', showSearch=false, pending=null, failed=null, replyTo=null, emojiOpen=false, mediaOpen=false, modal=null, modalError='', uploadPhotos=null, photoUploadBusy=false, swipeMutedUntil=0;
 const drafts = new Map();
 let unreadBoundary = null, readTimer = null, refreshTimer = null;
 const readRequests = new Set();
@@ -79,7 +80,7 @@ function conversation() {
  const header=`<header class="chat-header">${ib('back','back','대화 목록으로','class="back-button icon-button"')}<button class="header-person" data-action="${group?'members':'profile'}" data-id="${group?'':selected}">${group?groupAvatar('small'):avatar(selected)}<div><h1 class="chat-header-title">${group?'쉬쉬하는 사이':esc(c.displayName)}</h1><div class="chat-header-meta">${group?`<span class="header-presence-dot"></span>${state.scene.cast.length}명이 잠깐 수다 중`:`${esc(c.presence)}`}</div></div></button><div class="chat-header-actions">${group?`<button class="members-button" data-action="members">${icon('friends',16)} 11</button>`:''}${ib('more','chat-menu','대화 메뉴')}</div></header>`;
  return header+`<div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="day-divider"><span>함께한 ${state.scene.day}일째</span></div>${group?`<div class="system-note">${esc(state.profile.nickname)}님이 들어왔어요.</div>`:!msgs.length?`<div class="dm-empty">${avatar(selected)}<h2>${esc(c.displayName)}에게 먼저 인사해봐.</h2><p>${esc(c.status)}<br>어떤 이야기부터 나눠볼까?</p><div class="suggestions"><button class="suggestion" data-action="suggest" data-text="안녕! 지금 뭐 하고 있어?">지금 뭐 하고 있어?</button><button class="suggestion" data-action="suggest" data-text="오늘 하루는 어땠어?">오늘 하루는 어땠어?</button></div></div>`:''}${msgs.map(m=>(m.id===unreadBoundary?'<div class="unread-divider" role="separator" aria-label="여기까지 읽은 메시지"><span>여기까지 읽은 메시지</span></div>':'')+messageHTML(m)).join('')}${pendingHere&&!msgs.some(m=>m.id===pending.persistedId)?messageHTML({...pending,id:'optimistic',thread_id:selected,sender:'user',display_time:'',reply_to:pending.replyTo,optimistic:true}):''}${pendingHere?`<div class="message"><span class="avatar avatar-fallback">·</span><div class="typing-bubble" aria-label="답장을 쓰는 중"><i></i><i></i><i></i></div></div>`:''}${failed?.threadId===selected?`<div class="send-error"><span>${esc(failed.error)}</span><button data-action="retry">다시 시도</button><button data-action="dismiss-error" aria-label="오류 닫기">${icon('close',15)}</button></div>`:''}</div><button class="jump-latest" data-action="latest" hidden>새 메시지 보기 ↓</button><div class="composer-area">${quote?`<div class="reply-preview"><div><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text)}</span></div>${ib('close','cancel-reply','답장 취소')}</div>`:''}${emojiOpen?`<div class="emoji-picker">${['☺️','🤍','ㅋㅋ','🥹','🫶','😴','👀','🎧','☕','🙃','✨','ㅠㅠ'].map(e=>`<button data-action="emoji" data-text="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`:''}${mediaOpen?`<div class="media-menu"><button data-action="members">${icon('friends',18)}친구 프로필 보기</button><button data-action="emojis">${icon('smile',18)}이모지 보내기</button></div>`:''}<form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지" placeholder="${group?'편하게 한마디 남겨봐.':`${esc(c.displayName)}에게 메시지 보내기`}">${esc(drafts.get(selected)||'')}</textarea><button class="send-button" type="submit" aria-label="메시지 보내기" ${pending||!(drafts.get(selected)||'').trim()?'disabled':''}>${icon('send',19)}</button></div></form><p class="composer-caption">AI 친구들과 나누는 가상의 이야기${state.mode==='demo'?' · 지금은 미리 준비한 데모 답장':''}</p></div>`;
 }
-function myPage() { return `<div class="list-heading"><h1>내 프로필</h1></div><div class="profile-page"><div class="my-card">${avatar('user')}<h2>${esc(state.profile.nickname)}</h2><p>${esc(state.profile.status || '상태 메시지를 남겨봐.')}</p><button class="secondary-button" data-action="edit-profile">프로필 편집</button></div><div class="settings-list"><button class="setting-row" data-action="feedback">${icon('heart')}<span>써보니 어땠어?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="about">${icon('info')}<span>쉬쉬는 어떤 곳이야?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="reset">${icon('reset')}<span>처음부터 다시 만나기</span>${icon('chevron',16)}</button></div><div class="mode-note">${state.mode==='demo'?'지금은 데모로 만나는 중이야.<br>준비된 답장으로 단톡과 개인톡의 흐름을 체험할 수 있어.':'AI 친구들이 네 말에 맞춰 답장하고 있어.<br>캐릭터마다 취향과 대화 속도가 달라.'}</div><p class="settings-note">같은 브라우저에서는 이야기가 이어져.<br>이 체험은 가상의 성인 캐릭터들과 함께해.<br>개인정보나 민감한 이야기는 적지 않아도 돼.</p></div>`; }
+function myPage() { return `<div class="list-heading"><h1>내 프로필</h1></div><div class="profile-page"><div class="my-card"><button class="my-photos-button" data-action="profile" data-id="user" aria-label="내 프로필 사진 보기">${avatar('user')}</button><h2>${esc(state.profile.nickname)}</h2><p>${esc(state.profile.status || '상태 메시지를 남겨봐.')}</p><button class="secondary-button" data-action="edit-profile">프로필 편집</button></div><div class="settings-list"><button class="setting-row" data-action="feedback">${icon('heart')}<span>써보니 어땠어?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="about">${icon('info')}<span>쉬쉬는 어떤 곳이야?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="reset">${icon('reset')}<span>처음부터 다시 만나기</span>${icon('chevron',16)}</button></div><div class="mode-note">${state.mode==='demo'?'지금은 데모로 만나는 중이야.<br>준비된 답장으로 단톡과 개인톡의 흐름을 체험할 수 있어.':'AI 친구들이 네 말에 맞춰 답장하고 있어.<br>캐릭터마다 취향과 대화 속도가 달라.'}</div><p class="settings-note">같은 브라우저에서는 이야기가 이어져.<br>이 체험은 가상의 성인 캐릭터들과 함께해.<br>개인정보나 민감한 이야기는 적지 않아도 돼.</p></div>`; }
 function updateJump() {
  const button=$('.jump-latest');if(!button)return;
  const hasNew=state.threads.find(t=>t.id===selected)?.unread>0;
@@ -122,19 +123,60 @@ async function send(payload) {
  try { const next=await api('message',outgoing);const bottom=selected===threadId && nearBottom($('.message-scroll'));accept(next); pending=null;render({bottom}); if(selected===threadId)await markRead(); }
  catch(e) { pending=null;failed={...outgoing,error:e.message}; try{accept(await api('state'),{notify:false});failed.persistedId=state.messages.filter(m=>m.thread_id===threadId&&m.sender==='user'&&m.text===text).at(-1)?.id;}catch{} render({bottom:true}); }
 }
-function openModal(type,id) { modal={type,id};modalError='';uploadAvatar=null;renderModal(); }
+function openModal(type,id,index=0) { modal={type,id,index};modalError='';uploadPhotos=type==='edit-profile'?profilePhotos(state.profile):null;renderModal(); }
 function closeModal() { if(modal?.type==='onboarding')return;modal=null;renderModal(); }
 function modalFrame(title,content,cls='') { return `<div class="modal-backdrop"><section class="modal ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${title}</h2>${modal.type==='onboarding'?'':`<button class="modal-close" data-action="close-modal" aria-label="닫기">${icon('close',19)}</button>`}</div><div class="modal-body">${content}</div></section></div>`; }
+function galleryPhotos(id) { return profilePhotos(id==='user'?state.profile:person(id)); }
+function galleryThumbs(id,photos,index) {
+ if(photos.length<2)return '';
+ return `<div class="photo-thumbnails" aria-label="프로필 사진 선택">${photos.map((src,i)=>`<button type="button" data-action="photo-select" data-id="${id}" data-index="${i}" aria-label="${i+1}번째 사진 보기" aria-pressed="${i===index}"><img src="${esc(src)}" alt="${i+1}번째 프로필 사진" loading="lazy"></button>`).join('')}</div>`;
+}
+function galleryControls(photos,index) {
+ return photos.length>1?`<button type="button" class="photo-nav photo-prev" data-action="photo-prev" aria-label="이전 사진">${icon('back',24)}</button><button type="button" class="photo-nav photo-next" data-action="photo-next" aria-label="다음 사진">${icon('chevron',24)}</button><span class="photo-counter" aria-live="polite">${index+1} / ${photos.length}</span>`:'';
+}
+function movePhoto(delta) {
+ if(!modal || !['profile','photo'].includes(modal.type))return;
+ const focus=document.activeElement?.dataset.action;modal.index=photoIndex(modal.index+delta,galleryPhotos(modal.id).length);renderModal();if(['photo-prev','photo-next'].includes(focus))modalRoot.querySelector(`[data-action="${focus}"]`)?.focus({preventScroll:true});
+}
+function photoEditor() {
+ const photos=uploadPhotos || [];
+ return `<div class="photo-editor-heading"><span>프로필 사진 <small>${photos.length} / ${MAX_PROFILE_PHOTOS}</small></span><span class="photo-upload-status" role="status">${photoUploadBusy?'사진을 준비하고 있어.':'첫 번째 사진이 대표 사진이야.'}</span></div><div class="photo-editor-list">${photos.map((src,i)=>`<div class="photo-editor-item"><button type="button" data-action="photo-cover" data-index="${i}" aria-label="${i+1}번째 사진을 대표 사진으로" ${photoUploadBusy?'disabled':''}><img src="${esc(src)}" alt="${i+1}번째 등록 사진"><span>${i===0?'대표':'대표로 설정'}</span></button><button type="button" class="photo-remove" data-action="photo-remove" data-index="${i}" aria-label="${i+1}번째 사진 삭제" ${photoUploadBusy?'disabled':''}>${icon('close',13)}</button></div>`).join('')}${photos.length<MAX_PROFILE_PHOTOS?`<label class="photo-add ${photoUploadBusy?'busy':''}">${icon('plus',22)}<span>사진 추가</span><input type="file" id="avatar-file" accept="image/*" multiple class="sr-only" ${photoUploadBusy?'disabled':''}></label>`:''}</div>`;
+}
+function updatePhotoEditor(){const root=$('.profile-photo-editor');if(root)root.innerHTML=photoEditor();const button=$('#profile-form button[type=submit]');if(button)button.disabled=photoUploadBusy;}
+async function preparePhoto(file) {
+ if(!file.type.startsWith('image/'))throw new Error('사진 파일을 골라줘.');
+ if(file.size>15000000)throw new Error('15MB 이하의 사진을 골라줘.');
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  const canvas=document.createElement('canvas');let edge=640;
+  while(edge>=160){
+   const scale=Math.min(1,edge/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   for(const quality of [.82,.68,.54]){const data=canvas.toDataURL('image/jpeg',quality);if(data.length<=65000)return data;}
+   edge=Math.floor(edge*.75);
+  }
+  throw new Error('사진 크기를 줄이지 못했어. 다른 사진을 골라줘.');
+ }finally{URL.revokeObjectURL(url);}
+}
 function renderModal() {
  app.inert=Boolean(modal);
  if(!modal){modalRoot.innerHTML='';return;}
  const {type,id}=modal;const err=modalError?`<div class="modal-error" role="alert">${esc(modalError)}</div>`:'';
- if(type==='profile') { const c=person(id);modalRoot.innerHTML=`<div class="modal-backdrop"><section class="modal profile-modal" role="dialog" aria-modal="true" aria-label="${esc(c.displayName)} 프로필"><div class="profile-hero"><img src="${esc(c.avatar)}" alt="${esc(c.displayName)}의 큰 프로필 사진" data-action="photo" data-id="${id}"><button class="modal-close" data-action="close-modal" aria-label="닫기">${icon('close',19)}</button><button class="photo-expand" data-action="photo" data-id="${id}" aria-label="사진 크게 보기">${icon('expand',17)}</button></div><div class="profile-details"><h2>${esc(c.displayName)}</h2><p class="job">${c.age}세 · ${esc(c.job)}</p>${c.status?`<p class="profile-message">${esc(c.status)}</p>`:''}${c.bio?`<p class="profile-bio">${esc(c.bio)}</p>`:''}<button class="profile-edit-name" data-action="alias" data-id="${id}">${icon('edit',12)} 나에게 보이는 이름 바꾸기</button><button class="primary-button" data-action="start-dm" data-id="${id}">${icon('chat',17)} 1:1 대화하기</button></div></section></div>`;return; }
- if(type==='photo'){modalRoot.innerHTML=`<div class="full-photo" role="dialog" aria-modal="true" aria-label="프로필 사진 확대"><img src="${esc(person(id).avatar)}" alt="${esc(name(id))} 프로필"><button class="modal-close" data-action="photo-back" data-id="${id}" aria-label="사진 닫기">${icon('close',23)}</button></div>`;return;}
+ if(type==='profile') {
+ const own=id==='user',c=own?state.profile:person(id);if(!c){closeModal();return;}
+ const label=own?(c.nickname || '내 프로필'):c.displayName,photos=galleryPhotos(id),index=photoIndex(modal.index,photos.length);modal.index=index;
+ modalRoot.innerHTML=`<div class="modal-backdrop"><section class="modal profile-modal" role="dialog" aria-modal="true" aria-label="${esc(label)} 프로필"><div class="profile-hero" data-photo-gallery>${photos.length?`<img src="${esc(photos[index])}" alt="${esc(label)} 프로필 사진 ${index+1}" data-action="photo" data-id="${id}">`:`<div class="profile-photo-empty">${avatar(id,'',false)}</div>`}<button class="modal-close" data-action="close-modal" aria-label="닫기">${icon('close',19)}</button>${photos.length?`<button class="photo-expand" data-action="photo" data-id="${id}" aria-label="사진 크게 보기">${icon('expand',17)}</button>`:''}${galleryControls(photos,index)}</div>${galleryThumbs(id,photos,index)}<div class="profile-details"><h2>${esc(label)}</h2>${!own?`<p class="job">${c.age}세 · ${esc(c.job)}</p>`:''}${c.status?`<p class="profile-message">${esc(c.status)}</p>`:''}${c.bio?`<p class="profile-bio">${esc(c.bio)}</p>`:''}${own?`<button class="primary-button" data-action="edit-profile">프로필 편집</button>`:`<button class="profile-edit-name" data-action="alias" data-id="${id}">${icon('edit',12)} 나에게 보이는 이름 바꾸기</button><button class="primary-button" data-action="start-dm" data-id="${id}">${icon('chat',17)} 1:1 대화하기</button>`}</div></section></div>`;return;
+ }
+ if(type==='photo'){
+ const photos=galleryPhotos(id),index=photoIndex(modal.index,photos.length);modal.index=index;
+ if(!photos.length){openModal('profile',id);return;}
+ modalRoot.innerHTML=`<div class="full-photo" data-photo-gallery role="dialog" aria-modal="true" aria-label="${esc(name(id))} 프로필 사진 확대"><img src="${esc(photos[index])}" alt="${esc(name(id))} 프로필 사진 ${index+1}"><button class="modal-close" data-action="photo-back" data-id="${id}" aria-label="사진 닫기">${icon('close',23)}</button>${galleryControls(photos,index)}${galleryThumbs(id,photos,index)}</div>`;return;
+ }
  if(type==='members') modalRoot.innerHTML=modalFrame('함께 있는 친구들',`<p>각자의 일상을 살다가, 잠깐씩 만나.</p><div class="members-grid">${state.characters.map(c=>`<button class="member-item" data-action="profile" data-id="${c.id}">${avatar(c.id)}<strong>${esc(c.displayName)}</strong><small>${c.age}세 · ${c.active?'이야기 중':'자리 비움'}</small></button>`).join('')}<button class="member-item" data-action="edit-profile">${avatar('user')}<strong>${esc(state.profile.nickname)} <small>나</small></strong><small>반가워!</small></button></div>`);
  else if(type==='onboarding'||type==='edit-profile') {
  const first=type==='onboarding',p=state.profile;
- modalRoot.innerHTML=modalFrame(first?'': '내 프로필',`${first?`<div class="wordmark">sheshe<span>.</span></div><p class="intro">우리끼리 쉬쉬하는 사이<small>새로운 친구들에게, 너를 알려줘.</small></p><div class="mini-faces">${['momo','joy','cell','dan','hoi'].map(id=>avatar(id)).join('')}</div>`:`<label class="edit-avatar" aria-label="프로필 사진 변경">${avatar('user')}<span class="camera">${icon('camera',15)}</span><input type="file" id="avatar-file" accept="image/*" class="sr-only"></label>`}<form id="profile-form">${err}<label class="field"><span class="field-label">대화명</span><input name="nickname" maxlength="16" required placeholder="어떻게 불러줄까?" value="${first?'':esc(p.nickname)}" autocomplete="nickname"></label><label class="field"><span class="field-label">나이 <span style="color:var(--muted);font-weight:400">선택</span></span><input name="age" type="number" min="18" max="99" inputmode="numeric" placeholder="18세 이상" value="${p.age || ''}"></label>${!first?`<label class="field"><span class="field-label">상태 메시지</span><input name="status" maxlength="80" placeholder="요즘의 나를 한 줄로" value="${esc(p.status)}"></label>`:`<label class="checkbox-row"><input type="checkbox" name="adult" required><span>만 14세 이상이며, 가상의 AI 캐릭터들과 나누는 이야기라는 걸 확인했습니다.</span></label>`}<button class="primary-button" type="submit">${first?'편하게 들어가기':'저장하기'}</button>${first?'<p class="onboard-footnote">여기서 나누는 이야기는 이 브라우저에 이어져.</p>':''}</form>`,first?'onboarding':'');
+ modalRoot.innerHTML=modalFrame(first?'': '내 프로필',`${first?`<div class="wordmark">sheshe<span>.</span></div><p class="intro">우리끼리 쉬쉬하는 사이<small>새로운 친구들에게, 너를 알려줘.</small></p><div class="mini-faces">${['momo','joy','cell','dan','hoi'].map(id=>avatar(id)).join('')}</div>`:`<div class="profile-photo-editor">${photoEditor()}</div>`}<form id="profile-form">${err}<label class="field"><span class="field-label">대화명</span><input name="nickname" maxlength="16" required placeholder="어떻게 불러줄까?" value="${first?'':esc(p.nickname)}" autocomplete="nickname"></label><label class="field"><span class="field-label">나이 <span style="color:var(--muted);font-weight:400">선택</span></span><input name="age" type="number" min="18" max="99" inputmode="numeric" placeholder="18세 이상" value="${p.age || ''}"></label>${!first?`<label class="field"><span class="field-label">상태 메시지</span><input name="status" maxlength="80" placeholder="요즘의 나를 한 줄로" value="${esc(p.status)}"></label>`:`<label class="checkbox-row"><input type="checkbox" name="adult" required><span>만 14세 이상이며, 가상의 AI 캐릭터들과 나누는 이야기라는 걸 확인했습니다.</span></label>`}<button class="primary-button" type="submit">${first?'편하게 들어가기':'저장하기'}</button>${first?'<p class="onboard-footnote">여기서 나누는 이야기는 이 브라우저에 이어져.</p>':''}</form>`,first?'onboarding':'');
  } else if(type==='alias') modalRoot.innerHTML=modalFrame('나에게 보이는 이름',`<p>캐릭터의 원래 이름은 ${esc(person(id).nickname)}야.<br>이름은 내 대화 목록에서만 바뀌어.</p><form id="alias-form">${err}<label class="field"><span class="field-label">친구 이름</span><input name="alias" maxlength="20" value="${esc(state.aliases[id]||'')}" placeholder="${esc(person(id).nickname)}"></label><button class="primary-button">저장하기</button></form>`);
  else if(type==='chat-menu') modalRoot.innerHTML=modalFrame('대화 메뉴',`<button class="action" data-action="${selected==='group'?'members':'profile'}" data-id="${selected}">${icon('friends')} ${selected==='group'?'참여자 보기':'친구 프로필 보기'}</button><button class="action" data-action="mute">${icon('bell')} ${localStorage.getItem(`mute:${selected}`)?'개인톡 알림 켜기':'개인톡 알림 끄기'}</button><button class="action" data-action="about">${icon('info')} 쉬쉬 소개</button>`,'action-sheet');
  else if(type==='message-menu') modalRoot.innerHTML=modalFrame('메시지',`<button class="action" data-action="reply" data-id="${esc(id)}">${icon('reply')} 답장하기</button><button class="action" data-action="copy" data-id="${esc(id)}">${icon('copy')} 복사하기</button>`,'action-sheet');
@@ -145,6 +187,7 @@ function renderModal() {
  queueMicrotask(()=>modalRoot.querySelector('input:not([type=file]):not([type=checkbox]),textarea')?.focus({preventScroll:true}));
 }
 async function action(event) {
+ if(Date.now()<swipeMutedUntil)return;
  const el=event.target.closest('[data-action]');if(!el)return;const a=el.dataset.action,id=el.dataset.id;
  if(a==='tab'){tab=id;selected=null;location.hash='';render();}
  else if(a==='chat')openChat(id);
@@ -152,8 +195,13 @@ async function action(event) {
  else if(a==='back'){selected=null;location.hash='';render();}
  else if(a==='search'){showSearch=!showSearch;render();}
  else if(a==='clear-search'){showSearch=false;search='';render();}
- else if(['profile','members','edit-profile','alias','photo','about','feedback','reset','chat-menu'].includes(a)){mediaOpen=false;openModal(a,id);}
- else if(a==='photo-back')openModal('profile',id);
+ else if(['profile','members','edit-profile','alias','photo','about','feedback','reset','chat-menu'].includes(a)){mediaOpen=false;openModal(a,id,a==='photo'?(modal?.index || 0):0);}
+ else if(a==='photo-back')openModal('profile',id,modal?.index || 0);
+ else if(a==='photo-prev')movePhoto(-1);
+ else if(a==='photo-next')movePhoto(1);
+ else if(a==='photo-select'){modal.index=photoIndex(el.dataset.index,galleryPhotos(modal.id).length);renderModal();}
+ else if(a==='photo-cover'&&!photoUploadBusy){const i=Number(el.dataset.index);if(uploadPhotos?.[i]){uploadPhotos.unshift(...uploadPhotos.splice(i,1));updatePhotoEditor();}}
+ else if(a==='photo-remove'&&!photoUploadBusy){uploadPhotos?.splice(Number(el.dataset.index),1);updatePhotoEditor();}
  else if(a==='start-dm')await startDM(id);
  else if(a==='close-modal')closeModal();
  else if(a==='reply'){replyTo=id;modal=null;renderModal();render();$('#message-input')?.focus();}
@@ -175,12 +223,26 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if(e.ta
 document.addEventListener('submit',async e=>{
  e.preventDefault();if(e.target.id==='composer'){send();return;}const data=Object.fromEntries(new FormData(e.target));const button=e.target.querySelector('button[type=submit],button.primary-button');if(button)button.disabled=true;
  try{
- if(e.target.id==='profile-form'){if(modal.type==='onboarding'&&data.adult!=='on')throw new Error('성인 참여 확인을 체크해줘.');accept(await api('profile',{nickname:data.nickname,age:data.age,status:data.status ?? state.profile.status,avatar:uploadAvatar}),{notify:false});modal=null;renderModal();render();toast('반가워, '+state.profile.nickname+'!');}
+ if(e.target.id==='profile-form'){if(photoUploadBusy)return;if(modal.type==='onboarding'&&data.adult!=='on')throw new Error('성인 참여 확인을 체크해줘.');accept(await api('profile',{nickname:data.nickname,age:data.age,status:data.status ?? state.profile.status,...(uploadPhotos===null?{}:{photos:uploadPhotos})}),{notify:false});modal=null;renderModal();render();toast('반가워, '+state.profile.nickname+'!');}
  else if(e.target.id==='alias-form'){const id=modal.id;accept(await api('alias',{characterId:id,alias:data.alias}),{notify:false});openModal('profile',id);render();}
  else if(e.target.id==='feedback-form'){await api('feedback',data);openModal('feedback-done');}
  }catch(error){modalError=error.message;renderModal();}
 });
-document.addEventListener('change',async e=>{if(e.target.id!=='avatar-file')return;const file=e.target.files[0];if(!file)return;if(!file.type.startsWith('image/')){toast('사진 파일을 골라줘.');return;}try{const url=URL.createObjectURL(file);const img=new Image();img.src=url;await img.decode();const canvas=document.createElement('canvas');canvas.width=canvas.height=360;const ctx=canvas.getContext('2d');const size=Math.min(img.width,img.height);ctx.drawImage(img,(img.width-size)/2,(img.height-size)/2,size,size,0,0,360,360);uploadAvatar=canvas.toDataURL('image/jpeg',.82);URL.revokeObjectURL(url);const old=$('.edit-avatar .avatar');const preview=document.createElement('img');preview.className='avatar';preview.src=uploadAvatar;preview.alt='선택한 프로필 사진';old.replaceWith(preview);}catch{toast('사진을 읽지 못했어. 다른 사진으로 골라줘.');}});
+document.addEventListener('change',async e=>{
+ if(e.target.id!=='avatar-file'||photoUploadBusy)return;
+ const files=Array.from(e.target.files || []);if(!files.length)return;
+ if((uploadPhotos?.length || 0)+files.length>MAX_PROFILE_PHOTOS){toast('사진은 최대 4장까지 등록할 수 있어.');e.target.value='';return;}
+ const owner=modal;photoUploadBusy=true;updatePhotoEditor();
+ try{const photos=[];for(const file of files)photos.push(await preparePhoto(file));if(modal===owner)uploadPhotos=[...new Set([...uploadPhotos,...photos])];}
+ catch(error){toast(error.message || '사진을 읽지 못했어. 다른 사진을 골라줘.');}
+ finally{photoUploadBusy=false;if(modal?.type==='edit-profile')updatePhotoEditor();}
+});
+let photoGesture=null;
+document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-photo-gallery]')&&!e.target.closest('button'))photoGesture={x:e.clientX,y:e.clientY,pointer:e.pointerId};});
+document.addEventListener('pointercancel',()=>photoGesture=null);
+document.addEventListener('pointerup',e=>{if(!photoGesture||e.pointerId!==photoGesture.pointer)return;const dx=e.clientX-photoGesture.x,dy=e.clientY-photoGesture.y;photoGesture=null;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.2){swipeMutedUntil=Date.now()+350;movePhoto(dx<0?1:-1);}});
+document.addEventListener('keydown',e=>{if(modal&&['profile','photo'].includes(modal.type)&&!e.target.matches('input,textarea,select')&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();movePhoto(e.key==='ArrowLeft'?-1:1);}});
+
 let longPress;document.addEventListener('pointerdown',e=>{const bubble=e.target.closest('[data-message-bubble]');if(!bubble||e.target.closest('a'))return;longPress=setTimeout(()=>openModal('message-menu',bubble.dataset.messageBubble),550);});for(const type of ['pointerup','pointercancel','pointermove'])document.addEventListener(type,()=>clearTimeout(longPress));
 document.addEventListener('contextmenu',e=>{const bubble=e.target.closest('[data-message-bubble]');if(bubble){e.preventDefault();openModal('message-menu',bubble.dataset.messageBubble);}});
 window.addEventListener('hashchange',route);
