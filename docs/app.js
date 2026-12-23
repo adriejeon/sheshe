@@ -155,9 +155,9 @@ function syncTyping() {
  clearTimeout(typingTimer);
  const el=$('.typing-indicator'), t=serverNow();
  // 도착 시각이 지나도 새 상태를 받기 전까지 잠깐(통신 지연) 유지하고, 메시지가 오면 상태에서 빠져 바로 꺼진다.
- const mine=state && selected && pending?.threadId!==selected ? (state.typing || []).find(x=>x.threadId===selected && (!x.auto || watching) && x.until+1500>t && person(x.sender)) : null;
+ const mine=state && selected && pending?.threadId!==selected ? (state.typing || []).find(x=>x.threadId===selected && (!x.auto || watching) && x.until+2500>t && person(x.sender)) : null;
  const active=mine && mine.from<=t ? mine : null;
- if(mine) typingTimer=setTimeout(syncTyping,Math.max(50,(active?mine.until+1500:mine.from)-t+15));
+ if(mine) typingTimer=setTimeout(syncTyping,Math.max(50,(active?mine.until+2500:mine.from)-t+15));
  if(!el) return;
  const key=active?active.sender:'';
  if((el.dataset.sender || '')===key) return;
@@ -209,7 +209,7 @@ async function markRead() {
    if(ack && live) {
      live.readSeq=Math.max(live.readSeq || 0,ack.readSeq || throughSeq);
      live.unread=state.messages.filter(m=>m.thread_id===id && m.sender!=='user' && m.seq>live.readSeq).length;
-     stateEpoch++;render();
+     render();
    }
  }catch{}finally{readRequests.delete(id);}
 }
@@ -406,6 +406,9 @@ async function refreshState(){
    const next=await api('state',undefined,signal || undefined);
    // 기다리는 사이 전송·읽음 처리·화면 이동으로 화면이 더 새로워졌다면 이 응답은 과거다. 덮어쓰지 않고 다음 조회에 맡긴다.
    if(epoch!==stateEpoch||pending)return;
+   // 조회가 오가는 사이 끝난 읽음 처리는 버리지 않고 합친다. (예전에는 이 경우 응답 전체를 버려, 그 응답에 실려 온 새 말풍선이
+   // 다음 조회 때 다음 말풍선과 함께 두 개씩 나타났다.)
+   for(const t of next.threads){const live=state.threads.find(x=>x.id===t.id);if(live&&(live.readSeq||0)>(t.readSeq||0)){t.readSeq=live.readSeq;t.unread=next.messages.filter(m=>m.thread_id===t.id&&m.sender!=='user'&&m.seq>t.readSeq).length;}}
    const changed=next.messages.at(-1)?.seq!==state.messages.at(-1)?.seq || JSON.stringify(next.threads)!==JSON.stringify(state.threads);
    if(changed){
      if(selected && !(pinned || nearBottom($('.message-scroll'))) && !unreadBoundary) unreadBoundary=firstUnread(next.messages,next.threads.find(t=>t.id===selected))?.id || null;
