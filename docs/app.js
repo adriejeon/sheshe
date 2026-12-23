@@ -91,7 +91,7 @@ function renderConversation({bottom=false,entry=false}={}) {
  if(rebuilt) {
    const focused=document.activeElement?.id==='message-input';
    main._html=null; main.dataset.thread=selected;
-   main.innerHTML=`<header class="chat-header"></header><div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="message-head"></div><div class="message-items"></div><div class="message-tail"></div></div><button class="jump-latest" data-action="latest" hidden></button><div class="composer-area"><div class="typing-indicator" aria-hidden="true"><span class="typing-who"></span><span class="typing-dots"><i></i><i></i><i></i></span></div><span class="sr-only typing-status" role="status"></span><div class="composer-extras"></div><form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지"></textarea><button class="send-button" type="submit" aria-label="메시지 보내기">${icon('send',19)}</button></div></form><p class="composer-caption"></p></div>`;
+   main.innerHTML=`<header class="chat-header"></header><div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="message-head"></div><div class="message-items"></div><div class="message-tail"></div></div><button class="jump-latest" data-action="latest" hidden></button><div class="composer-area"><div class="typing-indicator" aria-hidden="true"><span class="typing-face"></span><span class="typing-who"></span><span class="typing-label">입력 중</span><span class="typing-dots"><i></i><i></i><i></i></span></div><span class="sr-only typing-status" role="status"></span><div class="composer-extras"></div><form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지"></textarea><button class="send-button" type="submit" aria-label="메시지 보내기">${icon('send',19)}</button></div></form><p class="composer-caption"></p></div>`;
    const fresh=$('.message-scroll',main);
    fresh.addEventListener('scroll',()=>{
      // 따라 내려가는 동안의 중간 위치는 '위로 올려 읽는 중'으로 보지 않는다.
@@ -146,9 +146,9 @@ function syncTyping() {
  el.dataset.sender=key; el.classList.toggle('on',Boolean(active));
  const status=$('.typing-status');
  if(!active) { if(status) status.textContent=''; return; } // 글자는 남겨 둬 사라지는 동안 모양이 변하지 않게 한다.
- const group=selected==='group';
- el.classList.toggle('dm',!group);
- $('.typing-who',el).textContent=group?`${name(active.sender)} 입력 중`:'입력 중';
+ // 작은 프로필과 이름 옆에 입력 중 말풍선(점 세 개)을 둔다. 단톡·개인톡 모두 같은 모양.
+ $('.typing-face',el).innerHTML=avatar(active.sender,'',false);
+ $('.typing-who',el).textContent=name(active.sender);
  // 화면 읽기 프로그램에는 같은 사람을 15초 안에 거듭 알리지 않는다.
  if(status && (typingSaid.sender!==active.sender || Date.now()-typingSaid.at>15000)) { status.textContent=`${name(active.sender)} 입력 중`; typingSaid.sender=active.sender; typingSaid.at=Date.now(); }
 }

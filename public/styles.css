@@ -104,14 +104,16 @@
 @keyframes photo-out{from{opacity:1;transform:none}to{opacity:0;transform:translateX(var(--photo-exit,0))}}
 /* 입력 중 표시: 입력창 바로 위에 떠 있고, 그 자리는 목록 끝에 미리 비워 둔다(등장·퇴장이 레이아웃을 밀지 않는다). */
 .message-scroll::after{content:"";display:block;height:16px}
-.typing-indicator{position:absolute;left:max(28px,calc((100% - 760px)/2));bottom:100%;margin-bottom:8px;display:flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:13px;background:#fffffff2;border:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1;white-space:nowrap;pointer-events:none;z-index:2;opacity:0;transform:translateY(4px);visibility:hidden;transition:opacity .18s ease,transform .18s ease,visibility 0s linear .18s}
-.typing-indicator.on{opacity:1;transform:none;visibility:visible;transition-delay:0s}
-.typing-indicator.dm .typing-who{display:none}
-.typing-dots{display:flex;align-items:center;gap:3px}
-.typing-dots i{width:4px;height:4px;border-radius:50%;background:var(--gray);opacity:.35}
-.typing-indicator.on .typing-dots i{animation:typing-dot 1.4s ease-in-out infinite}
-.typing-dots i:nth-child(2){animation-delay:.18s}
-.typing-dots i:nth-child(3){animation-delay:.36s}
-@keyframes typing-dot{0%,60%,100%{opacity:.3;transform:none}30%{opacity:.9;transform:translateY(-2px)}}
+.typing-indicator{position:absolute;left:max(28px,calc((100% - 760px)/2));bottom:100%;margin-bottom:7px;display:flex;align-items:center;gap:6px;padding:3px 4px 3px 3px;border-radius:14px;background:color-mix(in srgb,var(--chat) 90%,transparent);color:#6b6d67;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;pointer-events:none;z-index:2;opacity:0;visibility:hidden;transition:opacity .2s ease,visibility 0s linear .2s}
+.typing-indicator.on{opacity:1;visibility:visible;transition-delay:0s}
+.typing-face{display:flex}
+.typing-indicator .avatar{width:22px;height:22px;border-radius:8px;font-size:9px}
+.typing-label{display:none;font-weight:400;color:var(--muted)}
+.typing-dots{display:flex;align-items:center;gap:4px;height:22px;padding:0 10px;margin-left:1px;background:#fff;border:1px solid #e9eae5;border-radius:4px 12px 12px 12px}
+.typing-dots i{width:5px;height:5px;border-radius:50%;background:#a5a6a1}
+.typing-indicator.on .typing-dots i{animation:typing-dot 1.2s ease-in-out infinite both}
+.typing-dots i:nth-child(2){animation-delay:.16s}
+.typing-dots i:nth-child(3){animation-delay:.32s}
+@keyframes typing-dot{0%,55%,100%{transform:translateY(0);opacity:.45}28%{transform:translateY(-3px);opacity:1}}
 @media(max-width:760px),(max-height:500px){.typing-indicator{left:17px;margin-bottom:6px}}
-@media(prefers-reduced-motion:reduce){.typing-dots i{opacity:.6}.typing-indicator.dm .typing-who{display:inline}}
+@media(prefers-reduced-motion:reduce){.typing-dots i{opacity:.6}.typing-label{display:inline}}
