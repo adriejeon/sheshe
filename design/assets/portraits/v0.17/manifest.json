@@ -1,0 +1,55 @@
+{
+  "version": 17,
+  "tool": "built-in image_gen",
+  "assets": [
+    {
+      "key": "dongdong",
+      "file": "dongdong-2.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-eb132cd9-f625-4fab-9395-0e4930a23c09.png",
+      "original": "design/assets/portraits/v0.17/dongdong-2.png",
+      "app": "public/avatars/dongdong-2.jpg"
+    },
+    {
+      "key": "joy2",
+      "file": "joy-2.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-5cc4f460-f0c9-4fdf-98af-398308173e73.png",
+      "original": "design/assets/portraits/v0.17/joy-2.png",
+      "app": "public/avatars/joy-2.jpg"
+    },
+    {
+      "key": "joy3",
+      "file": "joy-3.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-c0f20c5e-1ad6-4153-a918-5f8d8085ffba.png",
+      "original": "design/assets/portraits/v0.17/joy-3.png",
+      "app": "public/avatars/joy-3.jpg"
+    },
+    {
+      "key": "joy4",
+      "file": "joy-4.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-03898d85-1a0b-49cf-b0fb-aa2d8fd5ed6c.png",
+      "original": "design/assets/portraits/v0.17/joy-4.png",
+      "app": "public/avatars/joy-4.jpg"
+    },
+    {
+      "key": "cell2",
+      "file": "cell-2.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-c438a6ca-7708-4f5f-b38a-94ab029605e4.png",
+      "original": "design/assets/portraits/v0.17/cell-2.png",
+      "app": "public/avatars/cell-2.jpg"
+    },
+    {
+      "key": "seori2",
+      "file": "seori-2.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-5a9a5cef-ca89-4d96-8c1a-657ee058025d.png",
+      "original": "design/assets/portraits/v0.17/seori-2.png",
+      "app": "public/avatars/seori-2.jpg"
+    },
+    {
+      "key": "loop2",
+      "file": "loop-2.jpg",
+      "source": "/Users/jeonmyeonghee/.codex/generated_images/01a2a040-78a4-7c13-85d6-5642900cded8/exec-83bd6b0b-e813-46fc-afcb-ae1790cf72bf.png",
+      "original": "design/assets/portraits/v0.17/loop-2.png",
+      "app": "public/avatars/loop-2.jpg"
+    }
+  ]
+}

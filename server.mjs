@@ -109,7 +109,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     const card = characters[id].public_card;
     return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
       status: profiles[id][0], bio: profiles[id][1], presence: sceneFor(state).cast.includes(id) ? profiles[id][2] : '잠시 자리 비움',
-      active: sceneFor(state).cast.includes(id), avatar: avatarPath(id), photos: (characters[id].photos || [`avatars/${id}.jpg`]).map(p=>`/${p}?v=16`),
+      active: sceneFor(state).cast.includes(id), avatar: avatarPath(id), photos: (characters[id].photos || [`avatars/${id}.jpg`]).map(p=>`/${p}?v=17`),
     };
   }
   function flush(sid) {
@@ -350,7 +350,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
   return { handler, store, snapshot, sendMessage, mode: isDemo ? 'demo' : 'live' };
 }
 
-function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=16`; return `/avatars/${id}.png`; }
+function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=17`; return `/avatars/${id}.png`; }
 function json(res, status, body) { if (res.writableEnded) return; res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); }
 async function readBody(req) {
   let length = 0; const chunks = [];

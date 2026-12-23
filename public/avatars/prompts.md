@@ -121,3 +121,7 @@ Render as a real attractive young woman with believable human anatomy, normal ey
 The angle, gaze, camera height, body pose, subject placement, visible environment and framing distance stated above are essential. Do not default to a front-facing close-up. Exactly one adult woman; no extra people, pets, animal parts, text, watermark, fantasy costumes, glamour jewelry, plastic CGI skin or anime face. Produce a square image with the entire specified composition retained.
 
 Full output: design/assets/portraits/seori.png. App asset: public/avatars/seori.jpg.
+
+## v0.17 · 앨범 얼굴 각도와 스타일 수정
+
+2026-12-23. 지민 2·3·4번, 다인 2번, 채은 2번, 서아 2번, 유나 2번을 기존 얼굴 참조로 교체한다. 내장 image_gen으로 제작하며 최종 프롬프트·파일 경로는 [portrait-angle-revision.v0.17.md](../../design/portrait-angle-revision.v0.17.md)에 기록한다. 원래 사진은 design/assets/portraits/archive-v0.16-angle-revision, 생성 원본은 design/assets/portraits/v0.17에 보관한다.
