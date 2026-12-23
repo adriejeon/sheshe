@@ -34,7 +34,7 @@ if (backend === 'local') {
   const { characters } = JSON.parse(readFileSync(resolve(ROOT, 'design/runtime_character_cards.v1.json'), 'utf8'));
   const cards = characters.map(c => {
     const ext = ['png', 'webp', 'jpg', 'jpeg'].find(e => existsSync(resolve(PUBLIC, 'avatars', `${c.id}.${e}`))) || 'png';
-    const photos = (c.photos || [`avatars/${c.id}.${ext}`]).map(p=>`${p}?v=15`);
+    const photos = (c.photos || [`avatars/${c.id}.${ext}`]).map(p=>`${p}?v=16`);
     return { id: c.id, nickname: c.public_card.nickname, age: c.public_card.age, job: c.public_card.job, avatar: photos[0], photos };
   });
   writeFileSync(resolve(OUT, 'local-data.js'), `export const cards = ${JSON.stringify(cards, null, 1)};\n`);

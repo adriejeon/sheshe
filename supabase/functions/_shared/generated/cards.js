@@ -90,10 +90,10 @@ export default [
     "disclosure_rule": "바이 정체성과 과거 남성 연애는 친해진 개인톡에서 자연스럽게 공유한다. 단톡의 다른 인물에게 자동으로 알려진 사실이 되지 않는다."
    }
   },
-  "avatar": "avatars/momo.jpg?v=15",
+  "avatar": "avatars/momo.jpg?v=16",
   "photos": [
-   "avatars/momo.jpg?v=15",
-   "avatars/momo-2.jpg?v=15"
+   "avatars/momo.jpg?v=16",
+   "avatars/momo-2.jpg?v=16"
   ]
  },
  {
@@ -156,12 +156,12 @@ export default [
     }
    }
   },
-  "avatar": "avatars/joy.jpg?v=15",
+  "avatar": "avatars/joy.jpg?v=16",
   "photos": [
-   "avatars/joy.jpg?v=15",
-   "avatars/joy-2.jpg?v=15",
-   "avatars/joy-3.jpg?v=15",
-   "avatars/joy-4.jpg?v=15"
+   "avatars/joy.jpg?v=16",
+   "avatars/joy-2.jpg?v=16",
+   "avatars/joy-3.jpg?v=16",
+   "avatars/joy-4.jpg?v=16"
   ]
  },
  {
@@ -217,11 +217,11 @@ export default [
     }
    }
   },
-  "avatar": "avatars/dongdong.jpg?v=15",
+  "avatar": "avatars/dongdong.jpg?v=16",
   "photos": [
-   "avatars/dongdong.jpg?v=15",
-   "avatars/dongdong-2.jpg?v=15",
-   "avatars/dongdong-3.jpg?v=15"
+   "avatars/dongdong.jpg?v=16",
+   "avatars/dongdong-2.jpg?v=16",
+   "avatars/dongdong-3.jpg?v=16"
   ]
  },
  {
@@ -284,9 +284,9 @@ export default [
     }
    }
   },
-  "avatar": "avatars/musique.jpg?v=15",
+  "avatar": "avatars/musique.jpg?v=16",
   "photos": [
-   "avatars/musique.jpg?v=15"
+   "avatars/musique.jpg?v=16"
   ]
  },
  {
@@ -356,12 +356,12 @@ export default [
     }
    }
   },
-  "avatar": "avatars/cell.jpg?v=15",
+  "avatar": "avatars/cell.jpg?v=16",
   "photos": [
-   "avatars/cell.jpg?v=15",
-   "avatars/cell-2.jpg?v=15",
-   "avatars/cell-3.jpg?v=15",
-   "avatars/cell-4.jpg?v=15"
+   "avatars/cell.jpg?v=16",
+   "avatars/cell-2.jpg?v=16",
+   "avatars/cell-3.jpg?v=16",
+   "avatars/cell-4.jpg?v=16"
   ]
  },
  {
@@ -437,9 +437,9 @@ export default [
     }
    }
   },
-  "avatar": "avatars/jadu.jpg?v=15",
+  "avatar": "avatars/jadu.jpg?v=16",
   "photos": [
-   "avatars/jadu.jpg?v=15"
+   "avatars/jadu.jpg?v=16"
   ]
  },
  {
@@ -507,10 +507,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/dan.jpg?v=15",
+  "avatar": "avatars/dan.jpg?v=16",
   "photos": [
-   "avatars/dan.jpg?v=15",
-   "avatars/dan-2.jpg?v=15"
+   "avatars/dan.jpg?v=16",
+   "avatars/dan-2.jpg?v=16"
   ]
  },
  {
@@ -571,11 +571,11 @@ export default [
     }
    }
   },
-  "avatar": "avatars/hoi.jpg?v=15",
+  "avatar": "avatars/hoi.jpg?v=16",
   "photos": [
-   "avatars/hoi.jpg?v=15",
-   "avatars/hoi-2.jpg?v=15",
-   "avatars/hoi-3.jpg?v=15"
+   "avatars/hoi.jpg?v=16",
+   "avatars/hoi-2.jpg?v=16",
+   "avatars/hoi-3.jpg?v=16"
   ]
  },
  {
@@ -650,12 +650,12 @@ export default [
     }
    }
   },
-  "avatar": "avatars/loop.jpg?v=15",
+  "avatar": "avatars/loop.jpg?v=16",
   "photos": [
-   "avatars/loop.jpg?v=15",
-   "avatars/loop-2.jpg?v=15",
-   "avatars/loop-3.jpg?v=15",
-   "avatars/loop-4.jpg?v=15"
+   "avatars/loop.jpg?v=16",
+   "avatars/loop-2.jpg?v=16",
+   "avatars/loop-3.jpg?v=16",
+   "avatars/loop-4.jpg?v=16"
   ]
  },
  {
@@ -737,10 +737,10 @@ export default [
     }
    }
   },
-  "avatar": "avatars/seori.jpg?v=15",
+  "avatar": "avatars/seori.jpg?v=16",
   "photos": [
-   "avatars/seori.jpg?v=15",
-   "avatars/seori-2.jpg?v=15"
+   "avatars/seori.jpg?v=16",
+   "avatars/seori-2.jpg?v=16"
   ]
  }
 ];
