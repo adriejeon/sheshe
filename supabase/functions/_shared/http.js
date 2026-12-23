@@ -19,7 +19,8 @@ export function createHandler({ engine, verifyUser, allowedOrigins = defaultOrig
       const token = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') || '')?.[1];
       const userId = token ? await verifyUser(token) : null;
       if (!userId) throw new AppError(401, '연결을 확인해줘.', 'UNAUTHORIZED');
-      const path = new URL(req.url).pathname.replace(/^.*\/api(\/|$)/, '').replace(/\/+$/, '');
+      const url = new URL(req.url);
+      const path = url.pathname.replace(/^.*\/api(\/|$)/, '').replace(/\/+$/, '');
       let body;
       if (req.method === 'POST') {
         if (!String(req.headers.get('content-type')).startsWith('application/json')) throw new AppError(415, '요청 형식이 맞지 않아.');
@@ -28,7 +29,7 @@ export function createHandler({ engine, verifyUser, allowedOrigins = defaultOrig
         try { body = JSON.parse(raw || '{}'); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error(); }
         catch { throw new AppError(400, '요청 내용을 읽지 못했어.'); }
       }
-      return json(200, await engine.handle(userId, req.method, path, body));
+      return json(200, await engine.handle(userId, req.method, path, body, Object.fromEntries(url.searchParams)));
     } catch (error) {
       if (error instanceof AppError) return json(error.status, { error: error.message, code: error.code });
       // 대화 내용이나 키가 로그에 남지 않도록 오류 종류만 기록한다.

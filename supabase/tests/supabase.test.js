@@ -1,10 +1,11 @@
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { fixture, send, requestId } from './harness.js';
+import { fixture, send, requestId, watching } from './harness.js';
 import { AppError, createOpenAIResponder } from '../functions/_shared/ai.js';
 import { createHandler, parseOrigins, defaultOrigins } from '../functions/_shared/http.js';
 import { generated } from '../../scripts/sync-functions.mjs';
 import { scenes } from '../../public/core.js';
-import { createStory, STORY_VERSION } from '../../public/story.js';
+import { createStory, STORY_VERSION, episodes } from '../../public/story.js';
+import { WATCH } from '../../public/pacing.js';
 
 const t = (name, fn) => Deno.test({ name, fn, sanitizeResources: false, sanitizeOps: false });
 const status = async (promise, code) => { const error = await assertRejects(() => promise, AppError); assertEquals(error.status, code); return error; };
@@ -283,11 +284,14 @@ t('입력 중 표시(단톡): 자동 대화는 다음 한 명만, 답장이 예�
   try{
     const user=await f.newUser();let s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]); // 입장 전에는 아무도 입력하지 않는다
     s=await f.engine.handle(user,'POST','profile',{nickname:'민트',age:22});
-    assertEquals(s.typing.length,1);assertEquals(s.typing[0].sender,'joy');assertEquals(s.typing[0].until,now+1200);
-    now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,1);
+    assertEquals(s.typing,[]);assertEquals(s.watching,false); // 단톡에 들어가기 전에는 준비된 대화의 입력 중이 없다
+    const clock={get now(){return now},set now(v){now=v}};const w=watching(f.engine,user,clock);const next=async()=>(await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt;
+    s=await w.look();assertEquals(s.messages.length,0);assertEquals(s.watching,true);
+    assertEquals(s.typing.length,1);assertEquals(s.typing[0].sender,'joy');assertEquals(s.typing[0].auto,true);assertEquals(s.typing[0].until,await next());assert(s.typing[0].until>=now+WATCH.lead[0]);
+    s=await w.until(await next());assertEquals(s.messages.length,1);
     const story=(await f.rpc('sheshe_story_status',{p_user:user})).story;
     assertEquals(s.typing.length,1);assertEquals(s.typing[0].until,story.nextAt);assert(s.typing[0].from>=now+300);
-    s=await send(f.engine,user,'오늘 좀 힘들었어');
+    s=await send(f.engine,user,'오늘 좀 힘들었어',{watch:w.signal()});
     const item=(await f.sql('select item from public.sheshe_outbox'))[0].item;
     assertEquals(s.typing,[{threadId:'group',sender:item.sender,from:item.typing_at,until:item.deliver_at}]);assertEquals(item.quiet_ms,40000);
     await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
@@ -315,7 +319,14 @@ t('실사용 자동 대화: 온보딩 뒤 시작·동시 조회 중복 방지·�
     const user=await f.newUser();let s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,0);assertEquals(s.threads.map(t=>t.id),['group']);
     s=await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});assertEquals(s.messages.length,0);assertEquals(calls,0);
     now+=1200;
-    const snapshots=await Promise.all(Array.from({length:5},()=>f.engine.handle(user,'GET','state')));
+    // 단톡을 보지 않는 조회는 몇 번을 해도 시작하지 않는다
+    for(const state of await Promise.all(Array.from({length:5},()=>f.engine.handle(user,'GET','state'))))assertEquals(state.messages.length,0);
+    assertEquals((await f.rpc('sheshe_story_status',{p_user:user})).story,null);
+    // 두 탭이 단톡을 보고 있을 때 같은 시각의 동시 조회는 한 줄만 만든다
+    const clock={get now(){return now},set now(v){now=v}};const a=watching(f.engine,user,clock,'tab_test_000a'),b=watching(f.engine,user,clock,'tab_test_000b');
+    await a.look();await b.look();const due=(await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt;
+    while(now+4000<due){now+=4000;await a.look();await b.look();}
+    now=due;const snapshots=await Promise.all([a.look(),b.look(),a.look(),b.look(),a.look()]);
     for(const state of snapshots)assertEquals(state.messages.length,1);
     assert(snapshots[0].messages[0].text.includes('하늘'));assertEquals((await f.sql('select * from public.sheshe_messages')).length,1);
     s=await send(f.engine,user,'안녕!');assertEquals(calls,0);assertEquals(s.remaining,100);
@@ -332,8 +343,9 @@ t('자동 대화 저장은 이전 진행 상태를 비교하고 생성 답장이
   let now=Date.now();const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5});
   try{
     const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'민트',age:22});
+    const clock={get now(){return now},set now(v){now=v}};const w=watching(f.engine,user,clock);await w.look();
     const old=(await f.rpc('sheshe_story_status',{p_user:user})).story;
-    now+=1200;await f.engine.handle(user,'GET','state');
+    await w.until(old.nextAt);assertEquals((await f.sql('select 1 from public.sheshe_messages')).length,1);
     const stale=await f.rpc('sheshe_story_save',{p_user:user,p_expected:old,p_next:old,p_messages:[{sender:'joy',text:'중복되면 안 됨',at:now}]});assertEquals(stale,false);
     await send(f.engine,user,'안녕!');const paused=await f.rpc('sheshe_story_status',{p_user:user});assert(paused.busyUntil>now);
     const blocked=await f.rpc('sheshe_story_save',{p_user:user,p_expected:paused.story,p_next:paused.story,p_messages:[{sender:'joy',text:'답장 추월 금지',at:now}]});assertEquals(blocked,false);
@@ -377,9 +389,12 @@ t('이어하기: 진행도 없는 기존 대화에는 환영을 반복하지 않
       await f.rpc('sheshe_add_message',{p_user:user,p_thread:'group',p_sender:sender,p_text:text,p_kind:'text',p_reply_to:null,p_times:JSON.stringify(scenes.map(s=>s.time))});
     await f.sql(`update public.sheshe_sessions set profile='{"nickname":"하늘","age":23,"onboarded":true}'::jsonb,story=null where user_id=$1`,[user]);
     let s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,3);
+    const clock={get now(){return now},set now(v){now=v}};const a=watching(f.engine,user,clock,'tab_test_000a'),b=watching(f.engine,user,clock,'tab_test_000b');
+    s=await a.look();assertEquals(s.messages.length,3);await b.look(); // 입장한 순간에는 그대로
     for(let i=0;i<8;i++){
-      now=(await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt;
-      const states=await Promise.all([f.engine.handle(user,'GET','state'),f.engine.handle(user,'GET','state')]); // 두 탭의 동시 조회
+      const due=(await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt;
+      while(now+4000<due){now+=4000;await a.look();await b.look();}
+      now=due;const states=await Promise.all([a.look(),b.look()]); // 두 탭의 동시 조회
       s=states[0];assertEquals(states[1].messages.length,s.messages.length);
     }
     assertEquals(s.messages.length,11);assertEquals(s.messages.slice(0,3).map(m=>m.text),['오늘의 노동요!!','다들 안녕','어 새로 온 사람 있다']);
@@ -390,8 +405,9 @@ t('이어하기: 진행도 없는 기존 대화에는 환영을 반복하지 않
     assertEquals((await f.engine.handle(user,'GET','state')).messages.length,11);
     // 사용자가 고른 '처음부터'만 환영을 새로 시작
     s=await f.engine.handle(user,'POST','reset',{});assertEquals(s.messages.length,0);assertEquals(s.profile.nickname,'하늘');
-    now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.map(m=>m.text),['어 하늘 들어왔다']);
-    assertEquals((await f.engine.handle(user,'GET','state')).messages.length,1);
+    now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,0);
+    await a.look();s=await a.until((await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt);assertEquals(s.messages.map(m=>m.text),['어 하늘 들어왔다']);
+    assertEquals((await a.look()).messages.length,1);assertEquals((await f.engine.handle(user,'GET','state')).messages.length,1);
   }finally{await f.close();}
 });
 
@@ -443,4 +459,131 @@ t('업데이트 후 상태 조회보다 전송이 먼저 와도 구버전 관계
    assertEquals((await f.rpc('sheshe_story_status',{p_user:user})).story.version,STORY_VERSION);
    const state=await f.engine.handle(user,'GET','state');assert(state.messages.some(m=>m.text==='내 생각을 말해볼게'));
  }finally{await f.close();}
+});
+
+t('단톡을 보고 있을 때만 자동 대화 진행: 일반 조회·읽음·프로필로는 늘지 않고, 퇴장·신호 끊김 뒤 멈추며 재입장 때 몰아치지 않음',async()=>{
+  let now=Date.now();const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5});
+  try{
+    const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});
+    const clock={get now(){return now},set now(v){now=v}};const story=async()=>(await f.rpc('sheshe_story_status',{p_user:user})).story;
+    const stored=async()=>(await f.sql(`select id from public.sheshe_messages where user_id=$1 and thread_id='group' order by seq`,[user])).map(m=>m.id);
+    // 앱만 켜 둔 상태: 조회·읽음·프로필·별명·개인톡 열기·퇴장 신호·잘못된 신호
+    for(const [method,path,body,query] of [['GET','state'],['POST','read',{threadId:'group'}],['POST','profile',{nickname:'하늘',age:24}],['POST','alias',{characterId:'joy',alias:'짐니'}],['POST','thread',{characterId:'dan'}],
+      ['POST','leave',{viewer:'tab_test_0001',n:1}],['GET','state',undefined,{watch:'dm',viewer:'tab_test_0001',n:'9'}],['GET','state',undefined,{watch:'group',viewer:'bad',n:'9'}],['GET','state',undefined,{watch:'group',viewer:'tab_test_0001'}]]) {
+      now+=6000;const s=await f.engine.handle(user,method,path,body,query);
+      assertEquals(s.messages.length,0);assertEquals(s.typing,[]);assertEquals(s.pendingReplies,[]);assertEquals(s.watching,false);
+    }
+    assertEquals(await story(),null);
+    // 입장: 여백 뒤 한 줄씩
+    const w=watching(f.engine,user,clock);let s=await w.look();const entered=now;
+    assertEquals(s.messages.length,0);assert((await story()).nextAt>=entered+WATCH.lead[0]);assertEquals(s.typing.length,1);
+    for(let i=0;i<3;i++){s=await w.until((await story()).nextAt);assertEquals(s.messages.length,i+1);assertEquals(s.typing.length,1);}
+    const ids=await stored();
+    // 다른 화면으로 이동(퇴장 신호): 입력 중이 사라지고 진행도와 일정이 그대로 멈춘다
+    const late=w.signal();s=await f.engine.handle(user,'POST','leave',w.signal());assertEquals(s.typing,[]);assertEquals(s.watching,false);
+    const paused=await story();
+    for(let i=0;i<20;i++){now+=6000;s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]);}
+    // 떠나기 전에 출발한 신호가 늦게 도착해도 진행하지 않는다
+    now=paused.nextAt+60000;s=await f.engine.handle(user,'GET','state',undefined,late);assertEquals(s.watching,false);
+    assertEquals(await stored(),ids);assertEquals((await story()).line,paused.line);assertEquals((await story()).nextAt,paused.nextAt);
+    // 이틀 뒤 재입장: 그 순간 추가 없음, 여백 뒤 한 줄, 환영 반복 없음
+    now+=2*86400000;s=await w.look();assertEquals(await stored(),ids);
+    const gap=(await story()).nextAt-now;assert(gap>=WATCH.lead[0]&&gap<=WATCH.resumeMax);
+    s=await w.until((await story()).nextAt);assertEquals((await stored()).length,4);
+    // 새로고침·종료·연결 끊김(퇴장 신호 없음): 신호가 끊기면 멈추고, 새 탭의 첫 신호에서는 도착하지 않는다
+    now+=WATCH.ttl+1;for(let i=0;i<10;i++){now+=6000;await f.engine.handle(user,'GET','state');}
+    assertEquals((await stored()).length,4);
+    const fresh=watching(f.engine,user,clock,'tab_test_0002');now+=3600000;s=await fresh.look();assertEquals((await stored()).length,4);
+    s=await fresh.until((await story()).nextAt);assertEquals((await stored()).length,5);
+    // 한 탭은 단톡, 다른 탭은 친구 목록: 다른 탭의 조회·퇴장이 진행을 멈추거나 대사를 만들지 않는다
+    const other=watching(f.engine,user,clock,'tab_test_0003');
+    await f.engine.handle(user,'POST','leave',other.signal());await f.engine.handle(user,'GET','state');
+    s=await fresh.until((await story()).nextAt);assertEquals((await stored()).length,6);
+    const texts=s.messages.filter(m=>m.thread_id==='group').map(m=>`${m.sender}:${m.text}`);
+    assertEquals(new Set(texts).size,6);assertEquals(texts.filter(x=>x==='joy:어 하늘 들어왔다').length,1);
+  }finally{await f.close();}
+});
+
+t('보는 중 기록이 없는 이전 진행도는 초기화되지 않고, 사용자 발언 뒤에는 보고 있어도 답장이 먼저 도착',async()=>{
+  let now=Date.now();const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5,mode:'live',respond:async ctx=>({messages:[{speaker:ctx.characters[0].id,text:'무슨 일 있었어?',reply_to:null}],signals:[]})});
+  try{
+    const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});
+    const clock={get now(){return now},set now(v){now=v}};const story=async()=>(await f.rpc('sheshe_story_status',{p_user:user})).story;
+    const w=watching(f.engine,user,clock);await w.look();let s;for(let i=0;i<3;i++)s=await w.until((await story()).nextAt);
+    // 이번 변경 이전에 저장된 모양(watch·seenAt 없음)으로 되돌려도 위치·이력이 유지된다
+    const old=await story();delete old.watch;delete old.seenAt;
+    await f.sql('update public.sheshe_sessions set story=$1::jsonb where user_id=$2',[JSON.stringify(old),user]);
+    now+=86400000;const next=watching(f.engine,user,clock,'tab_test_0009');s=await next.look();
+    assertEquals(s.messages.length,3);assertEquals([(await story()).episode,(await story()).beat,(await story()).line],[old.episode,old.beat,old.line]);
+    s=await next.until((await story()).nextAt);assertEquals(s.messages.length,4);
+    // 사용자 발언: 답장이 예약된 동안에는 계속 보고 있어도 준비된 대사가 저장되지 않는다
+    s=await send(f.engine,user,'오늘 좀 힘들었어',{watch:next.signal()});
+    assertEquals((await f.sql('select 1 from public.sheshe_outbox')).length,1);
+    for(let i=0;i<30;i++){now+=4000;s=await next.look();}
+    assertEquals(s.messages.filter(m=>m.thread_id==='group'&&m.sender!=='user').length,4);
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
+    s=await next.look();const log=s.messages.filter(m=>m.thread_id==='group').map(m=>m.text);
+    assertEquals(log.slice(-2),['오늘 좀 힘들었어','무슨 일 있었어?']);
+  }finally{await f.close();}
+});
+
+t('답장 연결: 준비된 대사의 reply_to는 실제 저장된 단톡 메시지만 가리키고, 지원 전 DB에서는 이름을 넣은 문장으로 도착',async()=>{
+  const spot=(()=>{for(const [e,ep] of episodes.entries())for(const [b,beat] of ep.beats.entries())for(const [l,line] of beat.lines.entries())if(line[2])return{e,b,l,beat,line};})();
+  const run=async(options,strip)=>{
+    let now=Date.now();const f=await fixture({stories:true,now:()=>now,...options});
+    if(strip){const rpc=f.rpc;f.engine=(await import('../functions/_shared/engine.js')).createEngine({cards:f.cards,respond:async()=>({messages:[],signals:[]}),stories:true,delivery:false,now:()=>now,
+      rpc:async(fn,args)=>{const value=await rpc(fn,args);if(fn==='sheshe_story_status'&&value)delete value.recent;return value;}});}
+    const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});
+    const clock={get now(){return now},set now(v){now=v}};const w=watching(f.engine,user,clock);await w.look();
+    // 연결 대사 바로 앞까지 진행한 위치에서 시작한다(앞선 대사들은 실제로 저장된다)
+    const start={...(await f.rpc('sheshe_story_status',{p_user:user})).story,episode:spot.e,beat:spot.b,line:0};
+    await f.sql('update public.sheshe_sessions set story=$1::jsonb where user_id=$2',[JSON.stringify(start),user]);
+    let s;for(let i=0;i<=spot.l;i++)s=await w.until((await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt);
+    const rows=await f.sql(`select id,sender,text,reply_to,seq from public.sheshe_messages where user_id=$1 and thread_id='group' order by seq`,[user]);
+    await f.close();return {rows,s};
+  };
+  const target=spot.beat.lines[spot.line[2].re];
+  // 마이그레이션 적용 후: 대상 메시지의 실제 id로 연결, 문장은 그대로
+  let {rows,s}=await run({});
+  let last=rows.at(-1),linked=rows.find(m=>m.id===last.reply_to);
+  assertEquals(rows.length,spot.l+1);assertEquals(last.text,spot.line[1]);assert(linked,'대상 메시지가 실제로 있음');
+  assertEquals([linked.sender,linked.text],[target[0],target[1]]);assert(Number(linked.seq)<Number(last.seq));
+  assertEquals(s.messages.at(-1).reply_to,linked.id); // 화면이 받는 값도 같은 id
+  // 최근 메시지 목록을 받지 못하는 DB(마이그레이션 전): 연결하지 않고 이름을 넣은 문장으로
+  ({rows}=await run({},true));last=rows.at(-1);
+  assertEquals(last.reply_to,null);assertEquals(last.text,spot.line[2].alt);
+});
+
+t('sheshe_story_save는 없는 메시지·다른 사용자의 메시지를 답장 대상으로 저장하지 않음',async()=>{
+  const f=await fixture({stories:true});
+  try{
+    const user=await f.newUser(),stranger=await f.newUser();
+    for(const id of [user,stranger])await f.engine.handle(id,'POST','profile',{nickname:'하늘',age:23});
+    const times=JSON.stringify(scenes.map(x=>x.time));
+    const add=async(owner,thread,text)=>{await f.rpc('sheshe_add_message',{p_user:owner,p_thread:thread,p_sender:'joy',p_text:text,p_kind:'text',p_reply_to:null,p_times:times});
+      return (await f.sql('select id from public.sheshe_messages where user_id=$1 and text=$2',[owner,text]))[0];};
+    const theirs=await add(stranger,'group','남의 방'),dm=await add(user,'joy','개인톡'),mine=await add(user,'group','우리 방');
+    assert(theirs.id&&dm.id&&mine.id);
+    const story=(await f.rpc('sheshe_story_status',{p_user:user})).story;
+    const at=Date.now();
+    assertEquals(await f.rpc('sheshe_story_save',{p_user:user,p_expected:story,p_next:story,p_messages:[
+      {sender:'dan',text:'없는 대상',at,reply_to:'msg_missing'},{sender:'dan',text:'순번을 ID처럼',at,reply_to:'2'},{sender:'dan',text:'남의 메시지',at,reply_to:theirs.id},
+      {sender:'dan',text:'다른 방',at,reply_to:dm.id},{sender:'dan',text:'실제 대상',at,reply_to:mine.id},{sender:'dan',text:'답장 아님',at}]}),true);
+    const saved=Object.fromEntries((await f.sql(`select text,reply_to from public.sheshe_messages where user_id=$1 and sender='dan'`,[user])).map(m=>[m.text,m.reply_to]));
+    assertEquals(saved,{'없는 대상':null,'순번을 ID처럼':null,'남의 메시지':null,'다른 방':null,'실제 대상':mine.id,'답장 아님':null});
+    const status=await f.rpc('sheshe_story_status',{p_user:user});
+    assert(status.recent.length<=12);assertEquals(status.recent.at(-1).text,'답장 아님');assert(!status.recent.some(m=>m.text==='개인톡'||m.text==='남의 방'));
+    await assertRejects(()=>f.as('authenticated',user,`select public.sheshe_story_save('${user}',null,null,'[]'::jsonb)`),Error,'permission denied');
+  }finally{await f.close();}
+});
+
+t('HTTP 층은 상태 조회의 보는 중 신호(질의 값)를 엔진에 전달',async()=>{
+  const seen=[];const handler=createHandler({engine:{handle:async(...args)=>{seen.push(args);return {ok:true};}},verifyUser:async()=>'user-1',allowedOrigins:['https://app.example']});
+  const headers={origin:'https://app.example',authorization:'Bearer token'};
+  await handler(new Request('https://x.supabase.co/functions/v1/api/state?watch=group&viewer=tab_test_0001&n=7',{headers}));
+  await handler(new Request('https://x.supabase.co/functions/v1/api/state',{headers}));
+  await handler(new Request('https://x.supabase.co/functions/v1/api/leave',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({viewer:'tab_test_0001',n:8})}));
+  assertEquals(seen[0],['user-1','GET','state',undefined,{watch:'group',viewer:'tab_test_0001',n:'7'}]);
+  assertEquals(seen[1],['user-1','GET','state',undefined,{}]);
+  assertEquals(seen[2],['user-1','POST','leave',{viewer:'tab_test_0001',n:8},{}]);
 });

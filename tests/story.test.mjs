@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {episodes,renderStoryText,createStory,advanceStory,interruptStory,storyContext,attentionLevel} from '../public/story.js';
 import {createStore,createApp,buildModelContext} from '../server.mjs';
+import {watcher} from './watching.mjs';
 const ids=['momo','joy','dongdong','musique','cell','jadu','dan','hoi','loop','seori'];
 const onboard=(store,sid)=>store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname:'하늘',age:23,onboarded:true}),sid);
 
@@ -73,9 +74,11 @@ test('로컬 실사용: 입장 후에만 환영하고 한 줄씩 도착, 무료 
  try{
    const sid=store.createSession().id;const app=createApp({store,stories:true,now:()=>now,random:()=>0.5,delivery:false,responder:async ctx=>{calls++;assert(ctx.story);return{messages:[{speaker:ctx.characters[0].id,text:'무슨 일 있었어?',reply_to:null}],signals:[]};}});
    assert.equal(app.snapshot(sid).messages.length,0);assert.equal(store.session(sid).story,null);
-   onboard(store,sid);let s=app.snapshot(sid);assert.equal(s.messages.length,0);assert.equal(s.pendingReplies[0].deliverAt,now+1200);
-   now+=1200;s=app.snapshot(sid);assert.equal(s.messages.length,1);assert(s.messages[0].text.includes('하늘'));
-   assert.equal(app.snapshot(sid).messages.length,1);
+   const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
+   onboard(store,sid);let s=app.snapshot(sid);assert.equal(s.messages.length,0);assert.deepEqual(s.pendingReplies,[]); // 단톡 입장 전
+   s=w.look();assert.equal(s.messages.length,0);assert.equal(s.pendingReplies[0].deliverAt,store.session(sid).story.nextAt);assert(s.pendingReplies[0].deliverAt>=now+3000);
+   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,1);assert(s.messages[0].text.includes('하늘'));
+   assert.equal(w.look().messages.length,1);
    await app.sendMessage(sid,{threadId:'group',text:'안녕!',requestId:'story_hi_001'});assert.equal(calls,0);
    await app.sendMessage(sid,{threadId:'group',text:'오늘 좀 힘들었어',requestId:'story_free_001'});assert.equal(calls,1);
    assert(app.snapshot(sid).messages.some(m=>m.text==='무슨 일 있었어?'));
@@ -86,18 +89,21 @@ test('로컬 실사용: 입장 후에만 환영하고 한 줄씩 도착, 무료 
 test('스토리 진행 위치는 서버 재시작 뒤에도 이어지고 과거 대화는 지우지 않음',()=>{
  const dir=mkdtempSync(join(tmpdir(),'sheshe-story-'));const path=join(dir,'db.sqlite');let store=createStore(path);let now=Date.now();
  try{
-   const sid=store.createSession().id;onboard(store,sid);let app=createApp({store,now:()=>now});app.snapshot(sid);now+=1200;
-   app.snapshot(sid);assert.equal(store.session(sid).story.line,1);store.message(sid,'joy','user','나만 아는 개인톡');
+   const sid=store.createSession().id;onboard(store,sid);let app=createApp({store,now:()=>now});
+   const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
+   w.look();w.until(store.session(sid).story.nextAt);assert.equal(store.session(sid).story.line,1);store.message(sid,'joy','user','나만 아는 개인톡');
    store.db.close();store=createStore(path);app=createApp({store,now:()=>now});let s=app.snapshot(sid);assert.equal(s.messages.filter(m=>m.thread_id==='group').length,1);
-   now=store.session(sid).story.nextAt;s=app.snapshot(sid);assert.equal(s.messages.filter(m=>m.thread_id==='group').length,2);assert(s.messages.some(m=>m.text==='나만 아는 개인톡'));
+   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.filter(m=>m.thread_id==='group').length,2);assert(s.messages.some(m=>m.text==='나만 아는 개인톡'));
  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
 test('자동 대사·주제 질문을 읽기만 해서는 관심 점수가 오르지 않음',()=>{
  const store=createStore();let now=Date.now();
  try {
-   const sid=store.createSession().id;onboard(store,sid);const app=createApp({store,now:()=>now,delivery:false});app.snapshot(sid);
-   for(let i=0;i<25;i++){now=store.session(sid).story.nextAt;app.snapshot(sid);}
+   const sid=store.createSession().id;onboard(store,sid);const app=createApp({store,now:()=>now,delivery:false});
+   const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);w.look();
+   for(let i=0;i<25;i++)w.until(store.session(sid).story.nextAt);
+   assert.equal(store.all("SELECT 1 FROM messages WHERE session_id=? AND thread_id='group'",sid).length,25);
    for(const r of store.all('SELECT * FROM relations WHERE session_id=?',sid))assert.equal(r.interest,0);
    assert.equal(app.snapshot(sid).remaining,100);
  } finally { store.db.close(); }

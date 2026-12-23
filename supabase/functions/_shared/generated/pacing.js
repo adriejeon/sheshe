@@ -57,6 +57,17 @@ export const QUIET = {
   resumeGrace: 20000,          // 이보다 오래 밀린 자동 대사는 "방금 돌아온 것"으로 본다
 };
 
+// 자동 단톡(준비된 대화)은 사용자가 단톡 화면을 실제로 보고 있는 동안에만 진행한다(story.js의 touchWatch).
+// 생성 답장과 개인톡 선톡의 도착(outbox)에는 적용하지 않는다.
+export const WATCH = {
+  ttl: 12000,          // 이 시간 안에 '보는 중' 신호가 다시 오지 않으면 떠난 것으로 본다(새로고침·종료·연결 끊김)
+  enter: [2200, 3800], // 방에 들어온 뒤 다음 사람이 반응을 시작하기까지의 여백
+  lead: [3000, 10000], // 입장 뒤 첫 말풍선까지(여백+머뭇거림+입력)의 범위
+  resumeMax: 45000,    // 떠날 때 남아 있던 대기는 이만큼까지만 이어받는다
+  keep: 60000,         // 떠난 탭의 기록을 남겨 늦게 도착한 신호를 걸러내는 시간
+  viewers: 8,          // 한 세션에서 기억하는 탭 수
+};
+
 const clamp = (n, [min, max]) => Math.max(min, Math.min(max, n));
 const unit = rand => Math.max(0, Math.min(1, Number(rand()) || 0));
 const between = ([min, max], rand) => min + unit(rand) * (max - min);
@@ -192,7 +203,8 @@ export function scheduledTyping(rows) {
     const until = Number(row.until), from = Math.max(Number(row.from), until - LIMITS.type[1]);
     if (!Number.isFinite(from) || !Number.isFinite(until) || until - from < 300) continue;
     const current = byThread.get(row.threadId);
-    if (!current || until < current.until) byThread.set(row.threadId, { threadId: row.threadId, sender: row.sender, from, until });
+    // auto: 준비된 대화의 입력 중. 화면은 단톡을 보고 있을 때만 이 표시를 쓴다.
+    if (!current || until < current.until) byThread.set(row.threadId, { threadId: row.threadId, sender: row.sender, from, until, ...(row.auto ? { auto: true } : {}) });
   }
   return [...byThread.values()];
 }

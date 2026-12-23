@@ -2,7 +2,7 @@
 // server.mjs의 /api/* 와 같은 응답을 만들고, 대화는 이 브라우저의 localStorage에만 저장한다.
 // 실제 AI 호출은 키를 숨길 서버가 필요하므로 여기서는 항상 데모 답장을 쓴다.
 import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery } from './core.js';
-import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyTyping } from './story.js';
+import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyTyping, parseWatch, touchWatch, renewWatch, leaveWatch } from './story.js';
 import { scheduledTyping, QUIET } from './pacing.js';
 import { cards } from './local-data.js';
 import { profilePhotoUpdate } from './photo-gallery.js';
@@ -82,22 +82,35 @@ function enqueue(s, threadId, messages, prior = '') {
   s.outbox.push(...planDelivery(messages, storyView(s.story), { prior, nickname: s.profile.nickname }).map(m => ({ ...m, threadId })));
 }
 // 입력 중 구간은 도착 일정에서 추정한 값이다(실시간 입력 상태가 아니다). 인물과 시각만 화면으로 넘긴다.
-function typing(s) {
+function typing(s, watching) {
   const queued=[...(s.outbox || [])].sort((a,b)=>a.deliver_at-b.deliver_at).map(m=>({threadId:m.threadId,sender:m.speaker,from:m.typing_at,until:m.deliver_at}));
-  const next=s.profile.onboarded && !queued.some(m=>m.threadId==='group') ? storyTyping(s.story,s.profile.nickname) : null;
-  return scheduledTyping([...queued,...(next ? [{threadId:'group',...next}] : [])]);
+  // 준비된 대화의 입력 중은 단톡을 보고 있는 화면에만 내보낸다.
+  const next=watching && s.profile.onboarded && !queued.some(m=>m.threadId==='group') ? storyTyping(s.story,s.profile.nickname) : null;
+  return scheduledTyping([...queued,...(next ? [{threadId:'group',auto:true,...next}] : [])]);
 }
-function tickStory(s) {
-  if(!s.profile.onboarded)return;
+// 자동 단톡은 '단톡 화면을 보고 있다'는 신호(watch)가 온 요청에서만 진행한다. 진행했으면 true.
+// advance=false면 보고 있다는 사실만 기록한다(메시지 전송).
+function watchStory(s, watch, advance = true) {
+  if(!watch || !s.profile.onboarded)return false;
   // 진행도가 없으면 저장된 단톡 이력을 먼저 본다. 이력이 있으면 환영을 다시 시작하지 않는다.
   const current=ensureStory(s.story,Date.now(),()=>s.messages.filter(m=>m.thread_id==='group'));
-  const busyUntil=Math.max(0,...(s.outbox || []).filter(m=>m.threadId==='group').map(m=>m.deliver_at));
-  const next=advanceStory(current,Date.now(),s.profile.nickname,{busyUntil});
-  s.story=next.state;
-  for(const m of next.messages)addMessage(s,'group',m.sender,m.text);
+  s.story=current;
+  const seen=touchWatch(current,Date.now(),s.profile.nickname,watch.viewer,watch.n);
+  if(seen.stale)return false; // 방을 떠난 뒤 늦게 도착한 신호
+  s.story=seen.state;
+  if(advance && seen.advance) {
+    const busyUntil=Math.max(0,...(s.outbox || []).filter(m=>m.threadId==='group').map(m=>m.deliver_at));
+    const next=advanceStory(seen.state,Date.now(),s.profile.nickname,{busyUntil,recent:s.messages.filter(m=>m.thread_id==='group').slice(-12)});
+    s.story=next.state;
+    for(const m of next.messages)addMessage(s,'group',m.sender,m.text,{replyTo:m.reply_to});
+  }
+  return true;
 }
-function snapshot(s) {
-  flush(s);tickStory(s);save(s);
+function settleStory(s) {
+  if(s.profile.onboarded)s.story=ensureStory(s.story,Date.now(),()=>s.messages.filter(m=>m.thread_id==='group'));
+}
+function snapshot(s, watch = null) {
+  flush(s);const watching=watchStory(s,watch);save(s);
   const scene=storyView(s.story);const cast = scene.cast;
   const messages = s.messages.slice(-1200);
   const threads = Object.entries(s.threads).map(([id, readSeq]) => {
@@ -108,7 +121,7 @@ function snapshot(s) {
     profile: s.profile, aliases: s.aliases,
     characters: ids.map(id => ({ id, nickname: byId[id].nickname, displayName: s.aliases[id] || byId[id].nickname, age: byId[id].age, job: byId[id].job,
       status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: byId[id].avatar, photos: byId[id].photos || [byId[id].avatar] })),
-    threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt}] : [])], scene, typing: typing(s), now: Date.now(), mode: 'demo', remaining: 100,
+    threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(watching && s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt,auto:true}] : [])], scene, typing: typing(s, watching), watching, now: Date.now(), mode: 'demo', remaining: 100,
   };
 }
 function context(s, threadId, cast, text, replyTo, initiating = false) {
@@ -144,7 +157,9 @@ async function sendMessage(payload) {
   if (threadId !== 'group' && !byId[threadId]) throw new Error('대화방을 찾지 못했어.');
   let s = load();
   if (s.turns.includes(requestId)) return snapshot(s);
-  flush(s);tickStory(s);
+  const watch = threadId === 'group' ? parseWatch(payload.watch) : null;
+  // 전송은 준비된 대사를 진행시키지 않는다. 진행도만 바로잡고 보고 있던 시간으로 기록한다.
+  flush(s);settleStory(s);watchStory(s,watch,false);
   s.outbox = (s.outbox || []).filter(m => m.threadId !== threadId);
   const reply = payload.replyTo ? s.messages.find(m => m.id === payload.replyTo && m.thread_id === threadId) : null;
   const storyTurn=threadId==='group' && validStory(s.story) ? interruptStory(s.story,Date.now(),text) : null;
@@ -157,15 +172,16 @@ async function sendMessage(payload) {
   updateRelations(s, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, storyTurn?.attentionTarget);
   s.turn_count += 1;
   if (threadId === 'group') maybeContact(s);
+  if (watch && s.story) s.story = renewWatch(s.story, Date.now(), watch.viewer, watch.n);
   save(s); return snapshot(s);
 }
 
 // 여러 탭이 같은 저장분을 동시에 읽고 쓰면 한쪽 변경이 덮이거나 같은 대사가 두 번 만들어진다.
 // 읽기→변경→저장을 탭 사이에서 한 번에 하나씩만 실행한다.
 const exclusive = fn => globalThis.navigator?.locks?.request ? navigator.locks.request(`${KEY}:lock`, fn) : fn();
-export const handle = (path, body) => exclusive(() => run(path, body));
-async function run(path, body) {
-  if (path === 'state') return snapshot(load());
+export const handle = (path, body, query) => exclusive(() => run(path, body, query));
+async function run(path, body, query) {
+  if (path === 'state') return snapshot(load(), query?.watch === 'group' ? parseWatch(query) : null);
   if (path === 'message') return sendMessage(body || {});
   const s = load(); flush(s); body ||= {};
   if (path === 'profile') {
@@ -184,6 +200,10 @@ async function run(path, body) {
   } else if (path === 'read') {
     const id = asText(body.threadId, 40);
     if (id in s.threads) { const latest = s.messages.filter(m => m.thread_id === id).at(-1)?.seq || 0; s.threads[id] = Math.max(s.threads[id], Number.isSafeInteger(body.throughSeq) ? Math.max(0, Math.min(latest, body.throughSeq)) : latest); }
+  } else if (path === 'leave') {
+    // 단톡 화면을 떠났다. 이 탭의 기록만 지운다.
+    const watch = parseWatch(body), next = watch ? leaveWatch(s.story, Date.now(), watch.viewer, watch.n) : null;
+    if (next) s.story = next;
   } else if (path === 'scene') {
     throw new Error('대화는 시간에 따라 자연스럽게 이어져.');
   } else if (path === 'feedback') {

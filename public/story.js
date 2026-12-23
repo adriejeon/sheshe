@@ -1,7 +1,12 @@
 // Authored fiction. Only delivered lines and completed public conversations enter memory.
 export const STORY_VERSION = 2;
-import { pace, seeded, asksUser, isShort, QUIET } from './pacing.js';
+import { pace, seeded, asksUser, isShort, QUIET, WATCH } from './pacing.js';
 const beat = (lines, pause = 24000, memory = null) => ({ lines, pause, memory, choice:null });
+// 대사는 [인물, 문장] 또는 [인물, 문장, { re, alt }].
+//   re   같은 묶음에서 먼저 나온 대사의 순번. 도착할 때 그 대사가 실제로 저장된 메시지를 찾아 답장으로 잇는다.
+//        순번은 대본 안의 표시일 뿐 메시지 ID로 쓰지 않는다.
+//   alt  저장된 대상 메시지를 찾지 못했을 때(답장 연결 불가) 대신 보내는, 상대 이름을 넣은 문장.
+// 누구에게 하는 말인지 헷갈릴 때만 이름이나 답장을 붙인다. 모든 대사에 이름을 반복하지 않는다.
 
 // 익명 단톡에서 열린 소모임의 참석 기록만 공유된 배경이다. 고정 썸·공동 직업 이력은 없다.
 export const meetups = [
@@ -17,7 +22,7 @@ export const episodes = [
     beat([
       ['joy','어 {nickname} 들어왔다'], ['joy','안녕ㅋㅋ 나는 지민!'],
       ['dan','반가워, {nickname}. 편하게 끼어들어도 돼'],
-      ['dongdong','나 다인ㅋㅋ'], ['joy','얘 인사만 보면 되게 얌전하지'], ['dongdong','처음부터 뭘해야되는데ㅋㅋ'],
+      ['dongdong','나 다인ㅋㅋ'], ['joy','다인 인사만 보면 되게 얌전하지ㅋㅋ'], ['dongdong','처음부터 뭘해야되는데ㅋㅋ'],
     ],16000,'지민·다은·다인이 유저에게 처음 인사했다.'),
     beat([
       ['momo','{nickname} 안녕ㅋㅋ 나 서연'], ['momo','여기 다 실제로 아는 사이처럼 보이지'],
@@ -25,9 +30,9 @@ export const episodes = [
       ['dongdong','서연은 난 아직 못봣어'], ['momo','그러니까ㅋㅋ 채팅은 많이 했는데'],
     ],20000,'일부 인물은 소모임에서 만났지만 다인과 서연은 아직 직접 만난 적 없다.'),
     beat([
-      ['joy','근데 닉네임만 아는데도 말투 보면 누군지 알겠더라'], ['dongdong','너는 웃는소리가 너무커'],
+      ['joy','근데 닉네임만 아는데도 말투 보면 누군지 알겠더라'], ['dongdong','지민 너는 웃는소리가 너무커'],
       ['joy','채팅인데 뭔 소리야ㅋㅋ'], ['dan','{nickname}, 우리는 지금 그냥 수다 중이었어. 소개 길게 안 해도 돼'],
-      ['momo','들어오기 전에 무슨 얘기 하나 보고 있었어?'],
+      ['momo','{nickname}는 들어오기 전에 무슨 얘기 하나 보고 있었어?'],
     ],80000),
   ] },
   { id:'love-and-action', title:'좋아하는데 잘해주지 못할 수도 있나', cast:['momo','cell','jadu','loop'], beats:[
@@ -43,7 +48,7 @@ export const episodes = [
     ],26000,'채은은 말과 행동이 계속 다른 관계는 어렵다고 했고 유리는 행동만 있고 마음이 없는 관계도 원치 않는다고 했다.'),
     beat([
       ['jadu','나는 좋아한다는 말 들으면 못해준 것도 자꾸 사정이 있었겠지 하게 돼'],
-      ['cell','사정이 있는 거랑 네가 계속 참아야 하는 건 다른데'], ['loop','유리한테 하는 말인데 나도 좀 찔림'],
+      ['cell','사정이 있는 거랑 네가 계속 참아야 하는 건 다른데',{re:0,alt:'유리야 사정이 있는 거랑 네가 계속 참아야 하는 건 다른데'}], ['loop','유리한테 하는 말인데 나도 좀 찔림'],
       ['momo','{nickname}는 어때? 좋아하는 마음이 확실하면 좀 기다릴 수 있는 편이야?'],
     ],95000),
   ] },
@@ -55,7 +60,7 @@ export const episodes = [
     beat([
       ['seori','말 없어도 안 불편하면 좋겠어.'], ['musique','나도. 각자 딴 거 해도 되고'],
       ['joy','근데 같이 있는데 계속 각자 폰만 보면 서운하지 않아?'],
-      ['dan','가끔 눈 마주치고 뭐 보냐고 물어보면 괜찮을 것 같은데'], ['seori','계속 폰만 보는 건 다른 얘기지.'],
+      ['dan','가끔 눈 마주치고 뭐 보냐고 물어보면 괜찮을 것 같은데'], ['seori','계속 폰만 보는 건 다른 얘기지.',{re:2,alt:'지민 말대로 계속 폰만 보는 건 다른 얘기지.'}],
     ],26000,'서아와 수민은 침묵과 각자 보내는 시간도 편한 관계를 이야기했고 지민은 무관심하게 느껴질 수도 있다고 했다.'),
     beat([
       ['musique','편한 거랑 관심 없는 건 다르니까'], ['joy','그래서 헷갈려. 익숙해진 건지 마음이 없어진 건지'],
@@ -148,7 +153,7 @@ export const episodes = [
     ],24000,'수민은 아직 소모임에 나오지 않았고 채은과 다인도 직접 만난 적 없음을 확인했다.'),
     beat([
       ['loop','난 만나면 채팅보다 말못할까봐 좀 긴장돼'], ['musique','말 안 해도 되는데'],
-      ['loop','네가 그러니까 진짜 별일아닌거같네ㅋㅋ'], ['cell','만나봐야만 진짜인 건 아니잖아. 여기서 얘기한 것도 얘기한 거고'],
+      ['loop','수민이 그러니까 진짜 별일아닌거같네ㅋㅋ'], ['cell','만나봐야만 진짜인 건 아니잖아. 여기서 얘기한 것도 얘기한 거고'],
       ['hoi','응. 만나고 싶어질 때 만나면 되지'],
     ],26000),
     beat([
@@ -229,7 +234,8 @@ export function restoreStory(now, groupMessages = []) {
   const beats = episodes.flatMap((ep, e) => ep.beats.map((b, i) => ({ e, i, b })));
   let last = -1, lastEnd = -1; const complete = new Set();
   beats.forEach(({ b }, index) => {
-    const tests = b.lines.map(([, text]) => lineTest(text));
+    // 답장 연결 대신 이름을 넣어 보낸 문장(alt)도 같은 대사로 본다.
+    const tests = b.lines.map(([, text, link]) => { const main = lineTest(text), alt = link?.alt ? lineTest(link.alt) : null; return value => main(value) || Boolean(alt) && alt(value); });
     let best = 0, bestEnd = -1;
     for (let at = 0; at < spoken.length; at++) {
       let n = 0;
@@ -302,7 +308,80 @@ export function storyTyping(state, nickname = '') {
   const from=Math.max(state.nextAt-p.type, Number.isFinite(state.pacedAt) ? state.pacedAt+300 : -Infinity);
   return { sender:p.sender, from, until:state.nextAt };
 }
-export function advanceStory(current, now, nickname, { busyUntil = 0, pending = false } = {}) {
+// ── 보는 중(presence) ───────────────────────────────────────────────────────
+// 자동 단톡은 사용자가 단톡 화면을 보고 있는 동안에만 진행한다. 화면(탭)마다 '보는 중' 신호를 주기적으로 보내고,
+// 진행도 안의 watch = { [viewer]: { at, n, left? } }에 탭별로 남긴다.
+//   at    그 탭의 마지막 신호 시각          n  탭이 매기는 순번(늦게 도착한 이전 신호를 걸러낸다)
+//   left  그 탭이 떠났다고 알린 뒤의 표시(같은 탭의 더 늦은 순번만 다시 들어올 수 있다)
+// seenAt은 누군가 마지막으로 보고 있던 시각이다. 그 뒤로 아무도 보지 않은 시간은 진행 시간으로 치지 않는다.
+// 이 항목들이 없는 이전 저장분도 그대로 유효하다(validStory는 이 값들을 요구하지 않는다).
+const VIEWER = /^[a-zA-Z0-9_-]{8,40}$/;
+export function parseWatch(value) {
+  const n = Number(value?.n);
+  return value && typeof value.viewer === 'string' && VIEWER.test(value.viewer) && Number.isSafeInteger(n) && n > 0 ? { viewer:value.viewer, n } : null;
+}
+const liveLease = (lease, now) => Boolean(lease) && !lease.left && Number.isFinite(lease.at) && now - lease.at <= WATCH.ttl;
+export const isWatched = (story, now) => Object.values(story?.watch || {}).some(lease => liveLease(lease, now));
+// 다른 탭의 기록 중 아직 의미 있는 것만 남긴다(이 탭의 자리는 호출한 쪽이 새로 채운다).
+function keptWatch(watch, now, viewer) {
+  const rows = Object.entries(watch && typeof watch === 'object' ? watch : {})
+    .filter(([id, l]) => id !== viewer && l && Number.isFinite(l.at) && Number.isFinite(l.n) && now - l.at <= WATCH.keep)
+    .sort((a, b) => b[1].at - a[1].at).slice(0, WATCH.viewers - 1);
+  return Object.fromEntries(rows);
+}
+// 입장 뒤 첫 말풍선까지: 방을 훑어볼 여백 + 그 대사의 머뭇거림·입력 시간.
+function enterLead(state, now, nickname) {
+  const p = storyPace(state, nickname);
+  if (!p) return WATCH.lead[0];
+  const gap = WATCH.enter[0] + seeded(`enter:${now}:${state.episode}:${state.beat}:${state.line}`)() * (WATCH.enter[1] - WATCH.enter[0]);
+  return Math.round(Math.max(WATCH.lead[0], Math.min(WATCH.lead[1], gap + p.think + p.type)));
+}
+// '보는 중' 신호 한 건을 반영한다. { state, stale, advance }
+//   stale    같은 탭의 더 새로운 신호(또는 퇴장)가 이미 처리됐다. 아무것도 바꾸지 않는다.
+//   advance  이 탭이 직전 신호부터 계속 보고 있었다. 이때만 다음 대사를 도착시킬 수 있다.
+// 방에 (다시) 들어온 신호는 대사를 도착시키지 않고, 지금부터 여백을 두고 이어지도록 다음 도착 시각만 다시 잡는다.
+export function touchWatch(current, now, nickname, viewer, n) {
+  const mine = current.watch?.[viewer];
+  if (mine && n <= mine.n) return { state:current, stale:true, advance:false };
+  const state = structuredClone(current), watch = keptWatch(state.watch, now, viewer);
+  const advance = liveLease(mine, now), watched = Object.values(watch).some(lease => liveLease(lease, now));
+  if (!advance && !state.finished) {
+    const lead = enterLead(state, now, nickname);
+    let nextAt;
+    if (watched) nextAt = Math.max(state.nextAt, now + lead); // 다른 탭이 보고 있었다: 흐름은 그대로, 방금 들어온 화면에 한꺼번에 뜨지 않게만 한다.
+    else {
+      // 아무도 보지 않던 시간은 건너뛴다. 떠날 때 남아 있던 대기만 이어받고, 최소한 입장 여백은 둔다.
+      const frozen = Number.isFinite(state.seenAt) ? Math.min(state.seenAt, now) : now;
+      nextAt = now + Math.max(lead, Math.min(WATCH.resumeMax, Math.max(0, state.nextAt - frozen)));
+    }
+    if (nextAt !== state.nextAt) { state.nextAt = nextAt; state.pacedAt = now; }
+  }
+  watch[viewer] = { at:now, n };
+  state.watch = watch; state.seenAt = now;
+  return { state, stale:false, advance };
+}
+// 같은 신호(n)로 보고 있던 시간을 이어 준다. 답장을 생성하는 동안 방을 보고 있었던 경우에 쓴다. 대사는 진행하지 않는다.
+export function renewWatch(current, now, viewer, n) {
+  const mine = current?.watch?.[viewer];
+  if (!mine || mine.left || mine.n !== n) return current;
+  const state = structuredClone(current);
+  state.watch[viewer] = { at:now, n }; state.seenAt = now;
+  return state;
+}
+// 탭이 단톡 화면을 떠났다. 다른 탭의 기록은 건드리지 않는다. 바뀐 것이 없으면 null.
+export function leaveWatch(current, now, viewer, n) {
+  if (!current || typeof current !== 'object') return null;
+  const mine = current.watch?.[viewer];
+  if (mine && n <= mine.n) return null;
+  const state = structuredClone(current), watch = keptWatch(state.watch, now, viewer);
+  if (liveLease(mine, now)) state.seenAt = now; // 방금까지 보고 있었다.
+  watch[viewer] = { at:now, n, left:true };
+  state.watch = watch;
+  return state;
+}
+
+// recent: 최근 단톡 메시지 [{ id, sender, text }] (오래된 순). 답장으로 이을 실제 메시지를 여기서 찾는다.
+export function advanceStory(current, now, nickname, { busyUntil = 0, pending = false, recent = null } = {}) {
   const state=structuredClone(current);
   if(state.finished || pending) return {state,messages:[]};
   if(busyUntil>now) {state.nextAt=Math.max(state.nextAt,busyUntil+QUIET.afterReply);return {state,messages:[]};}
@@ -313,11 +392,18 @@ export function advanceStory(current, now, nickname, { busyUntil = 0, pending = 
     state.pacedAt=now;state.nextAt=now+Math.max(1500,Math.min(8000,p.think+p.type));
     return {state,messages:[]};
   }
-  const ep=episodes[state.episode], b=ep.beats[state.beat], [sender,text]=b.lines[state.line];
+  const ep=episodes[state.episode], b=ep.beats[state.beat], [sender,text,link]=b.lines[state.line];
+  let body=text, replyTo=null;
+  if(link) {
+    // 대상 대사가 실제로 저장돼 있고 그 뒤에 사용자가 말하지 않았을 때만 그 메시지 ID로 답장을 잇는다.
+    const target=b.lines[link.re], want=renderStoryText(target[1],nickname), log=Array.isArray(recent) ? recent : [];
+    for(let i=log.length-1;i>=0 && log[i].sender!=='user';i--) if(log[i].sender===target[0] && log[i].text===want && log[i].id) {replyTo=log[i].id;break;}
+    if(!replyTo) body=link.alt || text;
+  }
   state.visibleEpisode=state.episode;
   if(state.line===0)state.choice=null;
   const at=now; // Resume at a natural pace even after a long offline period: no backlog dump.
-  const messages=[{sender,text:renderStoryText(text,nickname),at}];
+  const messages=[{sender,text:renderStoryText(body,nickname),at,reply_to:replyTo}];
   if(state.episode===0 && state.beat===0) state.greeted=true;
   state.line++;state.pacedAt=now;
   if(state.line<b.lines.length) {

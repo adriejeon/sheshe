@@ -1,7 +1,8 @@
 // 메시지 속도와 입력 중 표시: 시간 계산(pacing.js)과 서버가 내보내는 상태 전환.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pace,planReplies,typeMs,readMs,thinkMs,keystrokes,messageKind,asksUser,scheduledTyping,seeded,paceProfiles,LIMITS,QUIET} from '../public/pacing.js';
+import {pace,planReplies,typeMs,readMs,thinkMs,keystrokes,messageKind,asksUser,scheduledTyping,seeded,paceProfiles,LIMITS,QUIET,WATCH} from '../public/pacing.js';
+import {watcher} from './watching.mjs';
 import {episodes,createStory,advanceStory,interruptStory,storyPace,storyTyping} from '../public/story.js';
 import {createApp,createStore} from '../server.mjs';
 
@@ -186,48 +187,54 @@ test('로컬 서버 단톡: 자동 대화의 입력 중은 한 명씩, 사용자
  try{
   const sid=store.createSession().id;onboard(store,sid);
   const app=createApp({store,now:()=>now,random:mid,mode:'live',responder:async ctx=>({messages:[{speaker:ctx.characters[0].id,text:'무슨 일 있었어?',reply_to:null}],signals:[]})});
-  let s=app.snapshot(sid);assert.equal(s.messages.length,0);
-  assert.equal(s.typing.length,1);assert.equal(s.typing[0].threadId,'group');assert.equal(s.typing[0].sender,'joy');assert.equal(s.typing[0].until,now+1200);
+  const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
+  // 단톡을 보지 않는 조회(앱 초기화·친구 목록): 준비된 대화의 입력 중도, 도착 예정도 없다.
+  let s=app.snapshot(sid);assert.equal(s.messages.length,0);assert.deepEqual(s.typing,[]);assert.deepEqual(s.pendingReplies,[]);assert.equal(s.watching,false);
+  // 단톡 입장: 바로 도착하지 않고, 여백 뒤 첫 인물 한 명만 입력 중.
+  s=w.look();assert.equal(s.messages.length,0);assert.equal(s.watching,true);
+  assert.equal(s.typing.length,1);assert.equal(s.typing[0].threadId,'group');assert.equal(s.typing[0].sender,'joy');assert.equal(s.typing[0].auto,true);
+  assert.equal(s.typing[0].until,store.session(sid).story.nextAt);assert(s.typing[0].until>=now+WATCH.lead[0]);assert(s.typing[0].from>=now+300);
   // 한 줄씩 진행: 매번 다음 한 명만, 방금 도착한 시각 이후에만 입력 중.
   for(let i=0;i<4;i++){
-   now=store.session(sid).story.nextAt;s=app.snapshot(sid);assert.equal(s.messages.length,i+1);
+   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,i+1);
    assert.equal(s.typing.length,1);assert(s.typing[0].from>=now+300);assert.equal(s.typing[0].until,store.session(sid).story.nextAt);
-   assert.equal(app.snapshot(sid).messages.length,i+1); // 같은 시각 재조회(새로고침)에 중복 없음
+   assert.equal(w.look().messages.length,i+1); // 같은 시각 재조회에 중복 없음
   }
   const scripted=s.messages.map(m=>m.text);
   // 사용자가 끼어든다: 준비된 다음 대사의 표시는 사라지고 답장 인물의 구간만 남는다.
-  s=await app.sendMessage(sid,{threadId:'group',text:'오늘 좀 힘들었어',requestId:'typing_group_001'});
+  s=await app.sendMessage(sid,{threadId:'group',text:'오늘 좀 힘들었어',requestId:'typing_group_001',watch:w.signal()});
   const queued=store.all("SELECT * FROM outbox WHERE session_id=? ORDER BY deliver_at",sid);assert.equal(queued.length,1);
   assert.deepEqual(s.typing,[{threadId:'group',sender:queued[0].sender,from:queued[0].typing_at,until:queued[0].deliver_at}]);
   assert.equal(queued[0].quiet_ms,QUIET.afterQuestion);
   // 답장이 도착하기 전까지 준비된 대사는 나오지 않는다.
-  now=queued[0].deliver_at-1;s=app.snapshot(sid);assert.deepEqual(s.messages.filter(m=>m.sender!=='user').map(m=>m.text),scripted);
-  now=queued[0].deliver_at;s=app.snapshot(sid);assert.equal(s.messages.at(-1).text,'무슨 일 있었어?');
+  s=w.until(queued[0].deliver_at-1);assert.deepEqual(s.messages.filter(m=>m.sender!=='user').map(m=>m.text),scripted);
+  s=w.until(queued[0].deliver_at);assert.equal(s.messages.at(-1).text,'무슨 일 있었어?');
   // 되물은 뒤에는 충분히 기다린다: 그동안 질문 반복·대신 답하기·준비된 대사 없음, 입력 중도 예정 직전에만.
   assert(store.session(sid).story.nextAt>=now+QUIET.afterQuestion);
   assert(s.typing.every(x=>x.from>=now+QUIET.afterQuestion-LIMITS.type[1]));
-  const before=s.messages.length;now+=QUIET.afterQuestion-1000;s=app.snapshot(sid);assert.equal(s.messages.length,before);
+  const before=s.messages.length;s=w.until(now+QUIET.afterQuestion-1000);assert.equal(s.messages.length,before);
   assert.equal(s.messages.filter(m=>m.sender==='user').length,1);
   // 여백이 지나면 다음 묶음의 첫 대사 한 줄만 이어진다(끊긴 묶음의 나머지는 건너뜀).
-  now=store.session(sid).story.nextAt;s=app.snapshot(sid);assert.equal(s.messages.length,before+1);
+  s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,before+1);
   assert.equal(s.messages.at(-1).text,'하늘 안녕ㅋㅋ 나 서연');
  }finally{store.db.close();}
 });
 
-test('로컬 서버: 다른 방을 보는 동안에도 단톡은 한 줄씩 진행되고, 재접속 때 밀린 대사를 쏟지 않음',async()=>{
+test('로컬 서버: 다른 방을 보는 동안에는 단톡이 멈추고, 오랜 뒤 재입장하면 밀린 대사 없이 여백을 두고 한 줄씩 이어감',async()=>{
  const store=createStore();let now=Date.now();
  try{
   const sid=store.createSession().id;onboard(store,sid);const app=createApp({store,now:()=>now,random:mid});
-  app.snapshot(sid);now+=1200;let s=app.snapshot(sid);assert.equal(s.messages.length,1);
-  // 개인톡 방을 연 채로(읽음 처리 없이) 조회만 계속해도 단톡은 한 줄씩 쌓이고 미확인으로 남는다.
-  store.sql('INSERT OR IGNORE INTO threads(session_id,id) VALUES(?,?)',sid,'dan');
-  for(let i=0;i<3;i++){now=store.session(sid).story.nextAt;s=app.snapshot(sid);}
-  assert.equal(s.messages.filter(m=>m.thread_id==='group').length,4);assert.equal(s.threads.find(t=>t.id==='group').unread,4);
-  // 두 시간 뒤 재접속: 그 순간 새 메시지는 없고(기존 메시지 그대로), 곧 한 줄만 이어진다.
-  const ids=s.messages.map(m=>m.id);now+=2*3600000;s=app.snapshot(sid);assert.deepEqual(s.messages.map(m=>m.id),ids);
-  assert.equal(s.typing.length,1);assert(s.typing[0].from>=now+300);assert(s.typing[0].until<=now+8000);
-  for(let i=0;i<3;i++)assert.deepEqual(app.snapshot(sid).messages.map(m=>m.id),ids); // 새로고침 반복
-  now=s.typing[0].until;s=app.snapshot(sid);assert.equal(s.messages.length,ids.length+1);assert.equal(s.messages.at(-1).created_at,now);
+  const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
+  w.look();let s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,1);
+  // 개인톡 방으로 옮겨 조회만 계속한다: 단톡은 한 줄도 늘지 않고 입력 중도 없다.
+  app.leave(sid,w.signal());store.sql('INSERT OR IGNORE INTO threads(session_id,id) VALUES(?,?)',sid,'dan');
+  const ids=s.messages.map(m=>m.id);
+  for(let i=0;i<60;i++){now+=5000;s=app.snapshot(sid);assert.deepEqual(s.messages.map(m=>m.id),ids);assert.deepEqual(s.typing,[]);assert.deepEqual(s.pendingReplies,[]);}
+  // 두 시간 뒤 재입장: 그 순간 새 메시지는 없고, 여백 뒤 한 명이 입력한 다음 한 줄만 이어진다.
+  now+=2*3600000;s=w.look();assert.deepEqual(s.messages.map(m=>m.id),ids);
+  assert.equal(s.typing.length,1);assert(s.typing[0].from>=now+300);assert(s.typing[0].until>=now+WATCH.lead[0]);assert(s.typing[0].until<=now+WATCH.resumeMax);
+  for(let i=0;i<3;i++)assert.deepEqual(w.look().messages.map(m=>m.id),ids); // 같은 시각 반복 조회
+  s=w.until(s.typing[0].until);assert.equal(s.messages.length,ids.length+1);assert.equal(s.messages.at(-1).created_at,now);
   assert.deepEqual(s.messages.slice(0,-1).map(m=>m.id),ids);
  }finally{store.db.close();}
 });

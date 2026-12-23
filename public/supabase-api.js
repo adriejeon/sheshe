@@ -66,11 +66,12 @@ function token(force = false) {
   return inflight;
 }
 
-export async function handle(path, body) {
+// query: 주소 질의 값(상태 조회의 '단톡 보는 중' 신호). keepalive: 화면을 떠나는 순간에도 요청이 끝까지 가게 한다.
+export async function handle(path, body, query, { keepalive = false } = {}) {
   if (!URL_BASE || !KEY) throw new Error(offline);
   const call = async accessToken => {
     try {
-      return await fetch(`${URL_BASE}/functions/v1/api/${path}`, { method: body === undefined ? 'GET' : 'POST',
+      return await fetch(`${URL_BASE}/functions/v1/api/${path}${query ? `?${new URLSearchParams(query)}` : ''}`, { method: body === undefined ? 'GET' : 'POST', keepalive,
         headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body) });
     } catch { throw new Error(offline); }

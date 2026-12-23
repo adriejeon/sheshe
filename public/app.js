@@ -30,6 +30,23 @@ const typingSaid = { sender:null, at:0 };
 const serverNow = () => Date.now() + clockSkew;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const readRequests = new Set();
+// ── 단톡을 보고 있는지 ──────────────────────────────────────────────────────
+// 준비된 단톡 대화는 이 탭이 단톡 화면을 실제로 보여 주는 동안에만 진행한다. 그동안만 상태 조회에 '보는 중' 신호를 붙이고,
+// 다른 화면·프로필 등 모달·탭 숨김·종료로 떠나면 바로 알린다. 알리지 못해도 신호가 끊기면 서버가 떠난 것으로 본다.
+// viewerId는 이 탭(페이지 로드)만의 이름이라 다른 탭의 상태를 덮어쓰지 않고, n은 늦게 도착한 이전 신호를 서버가 버리게 한다.
+const viewerId='v_'+(globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2)+'00000000').replaceAll('-','').slice(0,24);
+const WATCH_BEAT=4000; // 보는 동안의 조회 간격 상한. 서버의 만료(12초)보다 충분히 짧다.
+let watching=false, watchSeq=0, pageGone=false;
+const shouldWatch=()=>Boolean(state?.profile.onboarded) && selected==='group' && !document.hidden && !pageGone && (!modal || modal.type==='message-menu');
+function syncWatch() {
+ const next=shouldWatch(); if(next===watching) return;
+ // 화면이 바뀌기 전에 출발한 조회 응답은 버린다(떠난 뒤 입력 중이 다시 켜지거나, 들어온 뒤 옛 상태로 덮이지 않게).
+ watching=next; stateEpoch++;
+ if(state) { state.typing=(state.typing || []).filter(x=>!x.auto); state.pendingReplies=(state.pendingReplies || []).filter(x=>!x.auto); }
+ syncTyping();
+ if(next) { if(!polling) refreshState(); }
+ else { api('leave',{viewer:viewerId,n:++watchSeq},undefined,{keepalive:true}).catch(()=>{}); scheduleRefresh(); }
+}
 const app = $('#app'), modalRoot = $('#modal-root');
 const person = id => state.characters.find(c => c.id === id);
 const name = id => id === 'user' ? state.profile.nickname : person(id)?.displayName || '친구';
@@ -42,7 +59,7 @@ function avatar(id, cls='', lazy=true) {
 function groupAvatar(cls='') { return `<span class="group-avatar ${cls}" aria-hidden="true">${['momo','joy','dan','dongdong'].map(id => `<img src="${esc(person(id).avatar)}" alt="">`).join('')}</span>`; }
 const backendMode = document.querySelector('meta[name="sheshe-backend"]')?.content;
 const localBackend = backendMode === 'local' ? import('./local-api.js') : backendMode === 'supabase' ? import('./supabase-api.js') : null;
-async function api(path, body) { if(localBackend) return (await localBackend).handle(path, body); const res = await fetch(`api/${path}`, { method:body === undefined ? 'GET' : 'POST', credentials:'same-origin', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body) }); const data = await res.json(); if(!res.ok) throw new Error(data.error || '연결을 확인해줘.'); return data; }
+async function api(path, body, query, {keepalive=false}={}) { if(localBackend) return (await localBackend).handle(path, body, query, {keepalive}); const res = await fetch(`api/${path}${query?`?${new URLSearchParams(query)}`:''}`, { method:body === undefined ? 'GET' : 'POST', credentials:'same-origin', keepalive, headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body) }); const data = await res.json(); if(!res.ok) throw new Error(data.error || '연결을 확인해줘.'); return data; }
 function toast(text, id) { const el = document.createElement('div'); el.className='toast'; el.innerHTML = id ? `${avatar(id)}<div><strong>${esc(name(id))}에게 개인톡이 왔어</strong><small>${esc(text)}</small></div><button data-open-dm="${id}">보기</button>` : `<div>${esc(text)}</div>`; $('#toast-root').append(el); el.querySelector('button')?.addEventListener('click',()=>{openChat(id);el.remove();}); setTimeout(()=>el.remove(),id?7000:3500); }
 function accept(next, {notify=true}={}) { stateEpoch++; const previousMessages=new Set(state?.messages.map(m=>m.id) || []); const previousIds=new Set(state?.threads.map(t=>t.id) || []); state=next; if(Number.isFinite(next.now)) clockSkew=next.now-Date.now(); scheduleRefresh(); syncTyping(); if(notify) for(const t of state.threads.filter(t=>t.kind==='dm' && t.id!==selected && t.lastMessage?.sender!=='user' && t.lastMessage && !previousMessages.has(t.lastMessage.id))) { if(!localStorage.getItem(`mute:${t.id}`)) toast(t.lastMessage.text,t.id); } if(selected && !state.threads.some(t=>t.id===selected)) selected=null; return previousIds; }
 function navButton(id, glyph, label, mobile=false) { const unread=state.threads.some(t=>t.unread); return `<button class="${mobile?'':'rail-'}${mobile?'':'button'} ${tab===id?'active':''}" data-action="tab" data-id="${id}" aria-label="${label}">${icon(glyph,22)}${mobile?`<span>${label}</span>`:''}${id==='chats'&&unread?'<i class="nav-dot"></i>':''}</button>`; }
@@ -60,6 +77,7 @@ function render({bottom=false,entry=false}={}) {
  patch(list,listPane());
  patch($('.mobile-nav'),`${navButton('chats','chat','대화',true)}${navButton('friends','friends','친구',true)}${navButton('me','me','내 프로필',true)}`);
  renderConversation({bottom,entry});
+ syncWatch();
  if(showSearch && document.activeElement?.id!=='message-input') $('#list-search')?.focus({preventScroll:true});
 }
 function node(html, key) { const t=document.createElement('template'); t.innerHTML=html; const el=t.content.firstElementChild; el.dataset.key=key; el._html=html; return el; }
@@ -137,7 +155,7 @@ function syncTyping() {
  clearTimeout(typingTimer);
  const el=$('.typing-indicator'), t=serverNow();
  // 도착 시각이 지나도 새 상태를 받기 전까지 잠깐(통신 지연) 유지하고, 메시지가 오면 상태에서 빠져 바로 꺼진다.
- const mine=state && selected && pending?.threadId!==selected ? (state.typing || []).find(x=>x.threadId===selected && x.until+1500>t && person(x.sender)) : null;
+ const mine=state && selected && pending?.threadId!==selected ? (state.typing || []).find(x=>x.threadId===selected && (!x.auto || watching) && x.until+1500>t && person(x.sender)) : null;
  const active=mine && mine.from<=t ? mine : null;
  if(mine) typingTimer=setTimeout(syncTyping,Math.max(50,(active?mine.until+1500:mine.from)-t+15));
  if(!el) return;
@@ -208,7 +226,7 @@ async function send(payload) {
  const requestId=payload?.requestId || ('turn_'+(globalThis.crypto?.randomUUID?.() || Date.now()+'_'+Math.random().toString(36).slice(2))).replaceAll('-','_');
  pending={threadId,text,requestId,replyTo:payload?.replyTo || replyTo,persistedId:payload?.persistedId};failed=null;drafts.set(threadId,'');if($('#message-input'))$('#message-input').value='';replyTo=null;emojiOpen=mediaOpen=false;render({bottom:true});
  for(const el of document.querySelectorAll('.message-tail > .message')) settle(el);
- const outgoing={...pending};
+ const outgoing={...pending,...(watching&&threadId==='group'?{watch:{viewer:viewerId,n:++watchSeq}}:{})};
  try { const next=await api('message',outgoing);accept(next); pending=null;render(); if(selected===threadId)await markRead(); }
  catch(e) { pending=null;failed={...outgoing,error:e.message}; try{accept(await api('state'),{notify:false});failed.persistedId=state.messages.filter(m=>m.thread_id===threadId&&m.sender==='user'&&m.text===text).at(-1)?.id;}catch{} render({bottom:true}); }
 }
@@ -278,7 +296,8 @@ async function preparePhoto(file) {
   throw new Error('사진 크기를 줄이지 못했어. 다른 사진을 골라줘.');
  }finally{URL.revokeObjectURL(url);}
 }
-function renderModal() {
+function renderModal() { drawModal(); syncWatch(); }
+function drawModal() {
  photoToken++; // 모달을 닫거나 다시 그리면 진행 중이던 사진 전환은 버린다.
  app.inert=Boolean(modal);
  if(!modal){modalRoot.innerHTML='';return;}
@@ -379,26 +398,32 @@ async function refreshState(){
  if(!state)return;
  if(pending||document.hidden||polling){scheduleRefresh();return;}
  polling=true;
+ // 단톡을 보고 있을 때만 '보는 중' 신호를 붙인다. 신호 없는 조회는 준비된 대화를 진행시키지 않는다.
+ const signal=watching?{watch:'group',viewer:viewerId,n:++watchSeq}:null;
  try{
    const epoch=stateEpoch;
-   const next=await api('state');
-   // 기다리는 사이 전송·읽음 처리로 화면이 더 새로워졌다면 이 응답은 과거다. 덮어쓰지 않고 다음 조회에 맡긴다.
+   const next=await api('state',undefined,signal || undefined);
+   // 기다리는 사이 전송·읽음 처리·화면 이동으로 화면이 더 새로워졌다면 이 응답은 과거다. 덮어쓰지 않고 다음 조회에 맡긴다.
    if(epoch!==stateEpoch||pending)return;
    const changed=next.messages.at(-1)?.seq!==state.messages.at(-1)?.seq || JSON.stringify(next.threads)!==JSON.stringify(state.threads);
    if(changed){
      if(selected && !(pinned || nearBottom($('.message-scroll'))) && !unreadBoundary) unreadBoundary=firstUnread(next.messages,next.threads.find(t=>t.id===selected))?.id || null;
      accept(next);render();if(selected)markRead();
    }else{state.pendingReplies=next.pendingReplies;state.typing=next.typing;if(Number.isFinite(next.now)){state.now=next.now;clockSkew=next.now-Date.now();}syncTyping();}
- }catch{}finally{polling=false;scheduleRefresh();}
+ }catch{}finally{polling=false;scheduleRefresh(watching&&!signal);} // 조회 도중 단톡에 들어왔다면 바로 신호를 보낸다.
 }
 // 다음 도착 시각에 맞춰 확인해 짧은 연속 메시지도 차례로 보여준다.
-function scheduleRefresh(){
+function scheduleRefresh(soon=false){
  clearTimeout(refreshTimer);
  if(!state)return;
  const due=Math.min(...(state?.pendingReplies || []).map(m=>m.deliverAt));
- const delay=document.hidden || !Number.isFinite(due) ? 6000 : Math.max(120,Math.min(6000,due-serverNow()+60));
+ const idle=watching?WATCH_BEAT:6000;
+ const delay=soon ? 0 : document.hidden || !Number.isFinite(due) ? idle : Math.max(120,Math.min(idle,due-serverNow()+60));
  refreshTimer=setTimeout(refreshState,delay);
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshState();markRead();}});
+document.addEventListener('visibilitychange',()=>{syncWatch();if(!document.hidden){refreshState();markRead();}});
+// 새로고침·탭 닫기·앱 전환: 떠난다고 알리고(keepalive), 뒤로 가기 캐시에서 돌아오면 다시 들어온 것으로 본다.
+window.addEventListener('pagehide',()=>{pageGone=true;syncWatch();});
+window.addEventListener('pageshow',()=>{if(pageGone){pageGone=false;syncWatch();}});
 window.visualViewport?.addEventListener('resize',()=>{const scroll=$('.message-scroll');if(scroll && pinned)scroll.scrollTop=scroll.scrollHeight;});
 boot();

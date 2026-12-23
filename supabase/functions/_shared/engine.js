@@ -5,7 +5,7 @@ import { AppError, validateTurn } from './ai.js';
 import { profilePhotoUpdate } from './generated/photo-gallery.js';
 import { profiles, scenes, weights, detectSignals, chooseCast, defaultProfile, normalizeProfile, planDelivery, replyRhythms, contactReason } from './generated/core.js';
 
-import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping } from './generated/story.js';
+import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping, parseWatch, touchWatch, renewWatch, leaveWatch } from './generated/story.js';
 import { scheduledTyping } from './generated/pacing.js';
 
 const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -19,20 +19,39 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   const ensure = userId => rpc('sheshe_ensure_session', { p_user: userId, p_profile: defaultProfile(), p_characters: characterIds, p_seed: stories ? [] : seedItems(0), p_times: times });
 
   const sceneFor = state => stories ? storyView(state.story,now()) : { ...scenes[state.scene],seed:undefined,day:state.day };
-  async function tickStory(userId) {
+  // 자동 단톡은 '단톡 화면을 보고 있다'는 신호(watch: { viewer, n })가 온 요청에서만 진행한다.
+  // 일반 상태 조회·읽음 처리·프로필 저장·초기 접속에서는 진행도를 읽기만 한다(status.watching=false).
+  //   advance=false  보고 있다는 사실만 기록한다(메시지 전송 요청). 대사는 도착시키지 않는다.
+  // 상태 비교와 메시지 삽입은 sheshe_story_save 한 트랜잭션이라 여러 탭이 동시에 와도 한 대사는 한 번만 저장된다.
+  async function tickStory(userId, watch = null, { advance = true, settle = false } = {}) {
     if (!stories) return null;
-    const status=await rpc('sheshe_story_status',{p_user:userId});
-    if(!status.profile.onboarded)return status;
-    // 진행도가 없으면 저장된 단톡 이력을 먼저 읽는다. 이력이 있으면 환영을 다시 시작하지 않는다.
-    const history=validStory(status.story) ? [] : (await rpc('sheshe_snapshot',{p_user:userId})).messages.filter(m=>m.thread_id==='group');
-    const current=ensureStory(status.story,now(),()=>history);
-    const next=advanceStory(current,now(),status.profile.nickname,{busyUntil:status.busyUntil,pending:status.pending});
-    if(JSON.stringify(next.state)!==JSON.stringify(status.story)) {
-      const ok=await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:next.messages});
-      if(ok)status.story=next.state;
-      else return rpc('sheshe_story_status',{p_user:userId});
+    for (let attempt = 0; ; attempt++) {
+      const status=await rpc('sheshe_story_status',{p_user:userId});
+      status.watching=false;
+      if(!status.profile.onboarded || !watch && !settle)return status;
+      // 진행도가 없으면 저장된 단톡 이력을 먼저 읽는다. 이력이 있으면 환영을 다시 시작하지 않는다.
+      const history=validStory(status.story) ? [] : (await rpc('sheshe_snapshot',{p_user:userId})).messages.filter(m=>m.thread_id==='group');
+      const current=ensureStory(status.story,now(),()=>history);
+      const seen=watch ? touchWatch(current,now(),status.profile.nickname,watch.viewer,watch.n) : {state:current,stale:true,advance:false};
+      // status.recent(최근 단톡 메시지)는 20261223020000_story_presence.sql 이후에만 온다. 없으면 답장 연결 대신 이름을 넣은 문장을 쓴다.
+      const next=advance && seen.advance ? advanceStory(seen.state,now(),status.profile.nickname,{busyUntil:status.busyUntil,pending:status.pending,recent:status.recent || null}) : {state:seen.state,messages:[]};
+      if(JSON.stringify(next.state)===JSON.stringify(status.story)) return status;
+      if(await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:next.messages})) {
+        status.story=next.state;status.watching=!seen.stale;
+        return status;
+      }
+      // 다른 요청이 먼저 진행도를 바꿨다. 한 번만 다시 읽어 맞춘다. 그래도 어긋나면 이번 요청은 진행하지 않는다.
+      if(attempt>=1) { const fresh=await rpc('sheshe_story_status',{p_user:userId}); fresh.watching=false; return fresh; }
     }
-    return status;
+  }
+  async function editWatch(userId, change) {
+    if(!stories)return;
+    for(let i=0;i<2;i++) {
+      const status=await rpc('sheshe_story_status',{p_user:userId});
+      const next=status.story ? change(status.story) : null;
+      if(!next || next===status.story)return;
+      if(await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next,p_messages:[],p_interrupt:true}))return;
+    }
   }
   async function interrupt(userId,text) {
     if(!stories)return null;
@@ -44,9 +63,10 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     }
     throw new AppError(409,'대화를 한 번 더 확인해줘.','STORY_BUSY');
   }
-  async function snapshot(userId) {
+  async function snapshot(userId, watch = null) {
     await rpc('sheshe_flush_outbox', { p_user: userId });
-    const status = await tickStory(userId);
+    const status = await tickStory(userId, watch);
+    const watching = Boolean(status?.watching);
     const data = await rpc('sheshe_snapshot', { p_user: userId });
     const state = data.session; const cast = sceneFor(state).cast; const messages = data.messages;
     const threads = data.threads.map(thread => {
@@ -59,12 +79,13 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     const queued = await rpc('sheshe_pending_replies', { p_user: userId });
     const held = queued.some(m => m.threadId === 'group') || Boolean(status?.pending);
     const profile = normalizeProfile(state.profile);
-    const nextLine = stories && !held && profile.onboarded && validStory(state.story) ? storyTyping(state.story, profile.nickname) : null;
+    // 준비된 대화의 입력 중과 다음 도착 시각은 단톡을 보고 있는 화면에만 내보낸다.
+    const nextLine = stories && watching && !held && profile.onboarded && validStory(state.story) ? storyTyping(state.story, profile.nickname) : null;
     return { profile, aliases: state.aliases,
       characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
         status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar, photos: characters[id].photos || [characters[id].avatar] }; }),
-      pendingReplies: [...queued.map(m => ({ threadId:m.threadId, deliverAt:m.deliverAt })), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
-      typing: scheduledTyping([...queued.map(m => ({ threadId:m.threadId, sender:m.sender, from:m.typingAt, until:m.deliverAt })), ...(nextLine ? [{ threadId:'group', ...nextLine }] : [])]), now: now(),
+      pendingReplies: [...queued.map(m => ({ threadId:m.threadId, deliverAt:m.deliverAt })), ...(watching && validStory(state.story) && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt,auto:true}] : [])],
+      typing: scheduledTyping([...queued.map(m => ({ threadId:m.threadId, sender:m.sender, from:m.typingAt, until:m.deliverAt })), ...(nextLine ? [{ threadId:'group', auto:true, ...nextLine }] : [])]), watching, now: now(),
       threads, messages, scene: sceneFor(state),
       mode, remaining: Math.max(0, perUser - (data.calls || 0)),
     };
@@ -149,18 +170,23 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       throw error;
     }
     if (threadId === 'group') await maybeContact(userId, state);
+    // 답장을 기다리는 동안에도 방을 보고 있었다.
+    const watch = threadId === 'group' ? parseWatch(payload.watch) : null;
+    if (watch) await editWatch(userId, story => renewWatch(story, now(), watch.viewer, watch.n)).catch(() => {});
     return snapshot(userId);
   }
 
-  async function handle(userId, method, path, body = {}) {
+  // query: GET 주소의 질의 값. 상태 조회에 watch=group&viewer=…&n=… 이 있으면 단톡을 보고 있는 화면의 요청이다.
+  async function handle(userId, method, path, body = {}, query = {}) {
     if (!userId) throw new AppError(401, '연결을 확인해줘.', 'UNAUTHORIZED');
     const state = await ensure(userId);
     await rpc('sheshe_flush_outbox', { p_user: userId });
-    if (method === 'GET' && path === 'state') return snapshot(userId);
+    if (method === 'GET' && path === 'state') return snapshot(userId, query?.watch === 'group' ? parseWatch(query) : null);
     if (method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
     if (path === 'message') {
       // 앱 업데이트 뒤 첫 요청이 전송이어도 구버전 관계 기억을 생성 문맥에 넣지 않는다.
-      await tickStory(userId);
+      // 전송은 준비된 대사를 진행시키지 않는다. 진행도만 바로잡고, 단톡을 보며 보낸 경우 보고 있던 시간으로 기록한다.
+      await tickStory(userId, body.threadId === 'group' ? parseWatch(body.watch) : null, { advance: false, settle: true });
       return sendMessage(userId, state, body);
     }
     if (path === 'profile') {
@@ -180,6 +206,10 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     } else if (path === 'read') {
       if (Number.isSafeInteger(body.throughSeq)) await rpc('sheshe_mark_read_through', { p_user: userId, p_thread: asText(body.threadId, 40), p_through: body.throughSeq });
       else await rpc('sheshe_mark_read', { p_user: userId, p_thread: asText(body.threadId, 40) });
+    } else if (path === 'leave') {
+      // 단톡 화면을 떠났다(다른 화면·탭 숨김·종료). 이 탭의 기록만 지운다.
+      const watch = parseWatch(body);
+      if (watch) await editWatch(userId, story => leaveWatch(story, now(), watch.viewer, watch.n));
     } else if (path === 'scene') {
       if(stories)throw new AppError(410,'대화는 시간에 따라 자연스럽게 이어져.','AUTOMATIC_STORY');
       const next = (state.scene + 1) % scenes.length;

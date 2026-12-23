@@ -10,7 +10,7 @@ import { profilePhotoUpdate } from './public/photo-gallery.js';
 import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery, replyRhythms, contactReason } from "./public/core.js";
 import { AppError, parse, createOpenAIResponder, validateTurn } from "./supabase/functions/_shared/ai.js";
 
-import { renderStoryText, ensureStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping } from './public/story.js';
+import { renderStoryText, ensureStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping, parseWatch, touchWatch, renewWatch, leaveWatch } from './public/story.js';
 import { scheduledTyping, QUIET } from './public/pacing.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -125,19 +125,45 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       if(quiet && story && !story.finished) {story.nextAt=Math.max(story.nextAt,now()+quiet);store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(story),sid);}
     });
   }
-  function tickStory(sid) {
-    if (!stories) return;
-    store.transaction(() => {
+  const groupLog = sid => store.all("SELECT sender,text,created_at FROM messages WHERE session_id=? AND thread_id='group' ORDER BY seq",sid);
+  const saveStory = (sid,story) => store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(story),sid);
+  // 자동 단톡은 '단톡 화면을 보고 있다'는 신호(watch)가 온 요청에서만 진행한다.
+  // 일반 상태 조회·읽음 처리·프로필 저장·초기 접속은 여기까지 오지 않는다. 진행했으면 true.
+  //   advance=false  보고 있다는 사실만 기록한다(메시지 전송 요청). 대사는 도착시키지 않는다.
+  function watchStory(sid, watch, { advance = true } = {}) {
+    if (!stories || !watch) return false;
+    return store.transaction(() => {
       const state=store.session(sid);
-      if (!state.profile.onboarded) return;
+      if (!state.profile.onboarded) return false;
       // 진행도가 없을 때는 저장된 단톡 이력을 먼저 확인한다. 이력이 있으면 환영을 다시 시작하지 않는다.
-      const current=ensureStory(state.story,now(),()=>store.all("SELECT sender,text,created_at FROM messages WHERE session_id=? AND thread_id='group' ORDER BY seq",sid));
-      const busyUntil=store.get("SELECT MAX(deliver_at) AS n FROM outbox WHERE session_id=? AND thread_id='group'",sid)?.n || 0;
-      const pending=Boolean(store.get("SELECT 1 FROM turns t JOIN messages m ON m.id=t.user_message_id WHERE t.session_id=? AND t.thread_id='group' AND t.status='pending' AND m.created_at>?",sid,now()-90000));
-      const next=advanceStory(current,now(),state.profile.nickname,{busyUntil,pending});
-      for (const m of next.messages) store.message(sid,'group',m.sender,m.text,{at:m.at});
-      store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(next.state),sid);
+      const current=ensureStory(state.story,now(),()=>groupLog(sid));
+      const seen=touchWatch(current,now(),state.profile.nickname,watch.viewer,watch.n);
+      if (seen.stale) { if (current!==state.story) saveStory(sid,current); return false; } // 방을 떠난 뒤 늦게 도착한 신호
+      let next={state:seen.state,messages:[]};
+      if (advance && seen.advance) {
+        const busyUntil=store.get("SELECT MAX(deliver_at) AS n FROM outbox WHERE session_id=? AND thread_id='group'",sid)?.n || 0;
+        const pending=Boolean(store.get("SELECT 1 FROM turns t JOIN messages m ON m.id=t.user_message_id WHERE t.session_id=? AND t.thread_id='group' AND t.status='pending' AND m.created_at>?",sid,now()-90000));
+        const recent=store.all("SELECT id,sender,text FROM messages WHERE session_id=? AND thread_id='group' ORDER BY seq DESC LIMIT 12",sid).reverse();
+        next=advanceStory(seen.state,now(),state.profile.nickname,{busyUntil,pending,recent});
+      }
+      // 순번(line)은 이 저장과 같은 트랜잭션에서 메시지가 실제로 들어갈 때만 넘어간다.
+      for (const m of next.messages) store.message(sid,'group',m.sender,m.text,{at:m.at,replyTo:m.reply_to});
+      saveStory(sid,next.state);
+      return true;
     });
+  }
+  // 진행도가 없거나 구버전이면 위치만 바로잡는다. 대사는 보내지 않는다.
+  function settleStory(sid) {
+    if (!stories) return;
+    const state=store.session(sid);
+    if (!state.profile.onboarded) return;
+    const current=ensureStory(state.story,now(),()=>groupLog(sid));
+    if (current!==state.story) saveStory(sid,current);
+  }
+  function leaveStory(sid, watch) {
+    if (!stories || !watch) return;
+    const next=leaveWatch(store.session(sid).story,now(),watch.viewer,watch.n);
+    if (next) saveStory(sid,next);
   }
   function interrupt(sid,text) {
     if (!stories) return null;
@@ -158,15 +184,17 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     }
   }
   // 입력 중 구간은 실시간 입력 상태가 아니라 도착 일정에서 추정한 값이다. 인물과 시각만 내보내고 대사는 보내지 않는다.
-  function typing(sid, state) {
+  function typing(sid, state, watching) {
     const queued = store.all('SELECT thread_id AS threadId, sender, typing_at AS "from", deliver_at AS until FROM outbox WHERE session_id=? ORDER BY deliver_at,id', sid);
     const held = queued.some(m => m.threadId === 'group') || Boolean(store.get("SELECT 1 FROM turns t JOIN messages m ON m.id=t.user_message_id WHERE t.session_id=? AND t.thread_id='group' AND t.status='pending' AND m.created_at>?", sid, now()-90000));
-    const next = stories && !held && state.profile.onboarded ? storyTyping(state.story, state.profile.nickname) : null;
-    return scheduledTyping([...queued, ...(next ? [{ threadId: 'group', ...next }] : [])]);
+    // 준비된 대화의 입력 중은 단톡을 보고 있는 화면에만 내보낸다.
+    const next = stories && watching && !held && state.profile.onboarded ? storyTyping(state.story, state.profile.nickname) : null;
+    return scheduledTyping([...queued, ...(next ? [{ threadId: 'group', auto: true, ...next }] : [])]);
   }
-  function snapshot(sid) {
+  // watch: 이 요청을 보낸 화면이 지금 단톡을 보고 있다는 신호 { viewer, n }. 없으면 자동 단톡은 진행하지 않는다.
+  function snapshot(sid, watch = null) {
     flush(sid);
-    tickStory(sid);
+    const watching = watchStory(sid, watch);
     const state = store.session(sid);
     const messages = store.all('SELECT * FROM (SELECT * FROM messages WHERE session_id=? ORDER BY seq DESC LIMIT 1200) ORDER BY seq', sid);
     const threads = store.all('SELECT * FROM threads WHERE session_id=?', sid).map(thread => {
@@ -179,8 +207,8 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     const usage = store.get('SELECT calls FROM usage WHERE session_id=? AND day=?', sid, dayKey());
     return { profile: state.profile, aliases: state.aliases, characters: characterIds.map(id => publicCharacter(id, state)), threads, messages,
       scene: sceneFor(state),
-      pendingReplies: [...store.all('SELECT thread_id AS threadId, MIN(deliver_at) AS deliverAt FROM outbox WHERE session_id=? GROUP BY thread_id', sid), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
-      typing: typing(sid, state), now: now(),
+      pendingReplies: [...store.all('SELECT thread_id AS threadId, MIN(deliver_at) AS deliverAt FROM outbox WHERE session_id=? GROUP BY thread_id', sid), ...(watching && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt,auto:true}] : [])],
+      typing: typing(sid, state, watching), watching, now: now(),
       mode: isDemo ? 'demo' : 'live', remaining: Math.max(0, perSession - (usage?.calls || 0)),
     };
   }
@@ -235,8 +263,11 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     if (!requestId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new AppError(400, '메시지를 다시 보내줘.', 'INVALID_REQUEST');
     if (threadId !== 'group' && !characters[threadId]) throw new AppError(404, '대화방을 찾지 못했어.');
     const started = now();
+    const watch = threadId === 'group' ? parseWatch(payload.watch) : null;
     flush(sid);
-    tickStory(sid);
+    // 전송은 준비된 대사를 진행시키지 않는다. 진행도만 바로잡고, 단톡을 보며 보낸 경우 보고 있던 시간으로 기록한다.
+    settleStory(sid);
+    watchStory(sid, watch, { advance: false });
     const prior = store.get('SELECT * FROM turns WHERE session_id=? AND request_id=?', sid, requestId);
     if (prior?.status === 'done') return snapshot(sid);
     let userMessage, scripted = null;
@@ -263,6 +294,8 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
         store.sql('UPDATE turns SET status=? WHERE session_id=? AND request_id=?', 'done', sid, requestId);
       });
       if (threadId === 'group') await maybeContact(sid);
+      // 답장을 기다리는 동안에도 방을 보고 있었다.
+      if (stories && watch) { const story = store.session(sid).story, kept = story ? renewWatch(story, now(), watch.viewer, watch.n) : story; if (kept !== story) saveStory(sid, kept); }
       return snapshot(sid);
     } catch (error) {
       store.sql('UPDATE turns SET status=? WHERE session_id=? AND request_id=?', 'failed', sid, requestId);
@@ -287,7 +320,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
         // 같은 브라우저로 계속 들어오는 동안에는 만료를 미뤄 세션(대화)이 이어지게 한다.
         if (!cookie || cookie !== state.id || url.pathname === '/api/state') res.setHeader('Set-Cookie', `sheshe_session=${state.id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${req.socket.encrypted || process.env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
         const sid = state.id;
-        if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, snapshot(sid));
+        if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, snapshot(sid, url.searchParams.get('watch') === 'group' ? parseWatch({ viewer: url.searchParams.get('viewer'), n: url.searchParams.get('n') }) : null));
         if (req.method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
         if (!String(req.headers['content-type']).startsWith('application/json')) throw new AppError(415, '요청 형식이 맞지 않아.');
         const body = await readBody(req);
@@ -313,6 +346,9 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
             const latest = store.get('SELECT MAX(seq) AS n FROM messages WHERE session_id=? AND thread_id=?', sid, asText(body.threadId, 40))?.n || 0;
             const through = Number.isSafeInteger(body.throughSeq) ? Math.max(0, Math.min(body.throughSeq, latest)) : latest;
             store.sql('UPDATE threads SET read_seq=MAX(read_seq,?) WHERE session_id=? AND id=?', through, sid, asText(body.threadId, 40));
+          } else if (url.pathname === '/api/leave') {
+            // 단톡 화면을 떠났다(다른 화면·탭 숨김·종료). 이 탭의 기록만 지운다.
+            leaveStory(sid, parseWatch(body));
           } else if (url.pathname === '/api/scene') {
             if (stories) throw new AppError(410,'대화는 시간에 따라 자연스럽게 이어져.','AUTOMATIC_STORY');
             store.sql('DELETE FROM outbox WHERE session_id=? AND thread_id=?', sid, 'group');
@@ -347,7 +383,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       return res.end(req.method === 'HEAD' ? undefined : bytes);
     } catch (error) { return json(res, error.status || 500, { error: error.status ? error.message : '잠깐 문제가 생겼어. 다시 시도해줘.', code: error.code || 'ERROR' }); }
   }
-  return { handler, store, snapshot, sendMessage, mode: isDemo ? 'demo' : 'live' };
+  return { handler, store, snapshot, sendMessage, leave: (sid, watch) => leaveStory(sid, parseWatch(watch)), mode: isDemo ? 'demo' : 'live' };
 }
 
 function avatarPath(id) { for (const ext of ['png', 'webp', 'jpg', 'jpeg']) if (existsSync(resolve(PUBLIC, 'avatars', `${id}.${ext}`))) return `/avatars/${id}.${ext}?v=17`; return `/avatars/${id}.png`; }

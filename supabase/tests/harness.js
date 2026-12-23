@@ -51,3 +51,12 @@ export async function fixture(options = {}) {
 let n = 0;
 export const requestId = () => `request_${String(++n).padStart(6, '0')}`;
 export const send = (engine, userId, text, extra = {}) => engine.handle(userId, 'POST', 'message', { threadId: 'group', text, requestId: requestId(), ...extra });
+
+// 단톡 화면을 보고 있는 탭 한 개: 4초 이내 간격으로 '보는 중' 신호를 붙여 상태를 조회한다. clock = { now } (읽고 쓰기).
+export function watching(engine, user, clock, id = 'tab_test_0001') {
+  let n = 0;
+  const signal = () => ({ watch: 'group', viewer: id, n: ++n });
+  const look = () => engine.handle(user, 'GET', 'state', undefined, signal());
+  const until = async t => { while (clock.now + 4000 < t) { clock.now += 4000; await look(); } clock.now = Math.max(clock.now, t); return look(); };
+  return { id, signal, look, until };
+}
