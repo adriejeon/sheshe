@@ -2,7 +2,8 @@
 // server.mjs의 /api/* 와 같은 응답을 만들고, 대화는 이 브라우저의 localStorage에만 저장한다.
 // 실제 AI 호출은 키를 숨길 서버가 필요하므로 여기서는 항상 데모 답장을 쓴다.
 import { profiles, scenes, detectSignals, weights, chooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery } from './core.js';
-import { renderStoryText, createStory, advanceStory, interruptStory, storyView } from './story.js';
+import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyTyping } from './story.js';
+import { scheduledTyping, QUIET } from './pacing.js';
 import { cards } from './local-data.js';
 import { profilePhotoUpdate } from './photo-gallery.js';
 
@@ -15,11 +16,10 @@ const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().s
 const uid = prefix => `${prefix}_${crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)}`;
 const freshRelations = () => Object.fromEntries(ids.map(id => [id, { familiarity: 0, interest: 0, evidence: [], contacted: 0 }]));
 
-function addMessage(s, thread, sender, text, { kind = 'text', replyTo = null } = {}) {
-  const count = s.messages.filter(m => m.thread_id === thread).length;
-  const time = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(new Date());
+function addMessage(s, thread, sender, text, { kind = 'text', replyTo = null, at = Date.now() } = {}) {
+  const time = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'}).format(new Date(at));
   if (!(thread in s.threads)) s.threads[thread] = 0;
-  const message = { seq: ++s.seq, id: uid('msg'), thread_id: thread, sender, text, kind, reply_to: replyTo, created_at: Date.now(), display_time: time };
+  const message = { seq: ++s.seq, id: uid('msg'), thread_id: thread, sender, text, kind, reply_to: replyTo, created_at: at, display_time: time };
   s.messages.push(message);
   return message;
 }
@@ -27,15 +27,35 @@ function fresh() {
   const s = { profile: defaultProfile(), aliases: {}, scene: 0, day: 1, turn_count: 0, last_auto_turn: -9, auto_count: 0, seq: 0, threads: {group:0}, messages: [], story:null, relations: freshRelations(), turns: [], feedback: [] };
   return s;
 }
+const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+// 저장분에 빠진 항목이 있어도 대화 이력이 있으면 버리지 않고 빈 항목만 채워 이어간다.
+// (이전에는 항목 하나만 어긋나도 새 상태로 덮어써서 대화가 사라지고 처음부터 다시 시작했다.)
+function repair(s) {
+  s.messages = s.messages.filter(m => plain(m) && typeof m.text === 'string' && typeof m.thread_id === 'string');
+  s.profile = normalizeProfile(plain(s.profile) ? s.profile : null);
+  if (!plain(s.threads)) s.threads = {};
+  for (const id of ['group', ...s.messages.map(m => m.thread_id)]) if (!(id in s.threads) && (id === 'group' || byId[id])) s.threads[id] = 0;
+  if (!plain(s.relations)) s.relations = {};
+  for (const id of ids) s.relations[id] ||= { familiarity: 0, interest: 0, evidence: [], contacted: 0 };
+  if (!plain(s.aliases)) s.aliases = {};
+  if (!Array.isArray(s.turns)) s.turns = [];
+  if (!Array.isArray(s.outbox)) s.outbox = [];
+  if (!scenes[s.scene]) s.scene = 0;
+  for (const [key, value] of [['day', 1], ['turn_count', 0], ['last_auto_turn', -9], ['auto_count', 0]]) if (!Number.isFinite(s[key])) s[key] = value;
+  s.seq = Math.max(Number(s.seq) || 0, ...s.messages.map(m => Number(m.seq) || 0));
+  return s;
+}
 function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.messages) && s.profile && s.threads && scenes[s.scene]) {
-      s.profile=normalizeProfile(s.profile);
-      for (const id of ids) s.relations[id] ||= { familiarity: 0, interest: 0, evidence: [], contacted: 0 };
-      return s;
-    }
-  } catch { /* 깨진 저장분은 새로 시작한다. */ }
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch { /* 저장소를 못 쓰는 환경 */ }
+  if (raw) {
+    try {
+      const s = JSON.parse(raw);
+      if (plain(s) && Array.isArray(s.messages)) return repair(s);
+    } catch { /* 아래에서 원본을 보관한다. */ }
+    // 읽을 수 없는 저장분은 지우지 않고 따로 남겨 둔 뒤 새로 시작한다.
+    try { localStorage.setItem(`${KEY}:unreadable`, raw); } catch { /* 공간이 없으면 보관하지 못한다. */ }
+  }
   const s = fresh(); save(s); return s;
 }
 function save(s) {
@@ -51,18 +71,26 @@ function save(s) {
 function flush(s) {
   const queue = s.outbox || [];
   const due=queue.filter(m => m.deliver_at <= Date.now());
-  if(due.some(m=>m.threadId==='group') && s.story && !s.story.finished)s.story.nextAt=Math.max(s.story.nextAt,Date.now()+18000);
+  const quiet=Math.max(0,...due.filter(m=>m.threadId==='group').map(m=>m.quiet_ms || QUIET.afterReply));
+  if(quiet && s.story && !s.story.finished)s.story.nextAt=Math.max(s.story.nextAt,Date.now()+quiet);
   for (const m of due.sort((a,b) => a.deliver_at-b.deliver_at))
-    addMessage(s, m.threadId, m.speaker, m.text, { replyTo: m.reply_to });
+    addMessage(s, m.threadId, m.speaker, m.text, { replyTo: m.reply_to, at: m.deliver_at }); // 원래 도착 시각으로 남긴다.
   s.outbox = queue.filter(m => m.deliver_at > Date.now());
 }
-function enqueue(s, threadId, messages) {
+function enqueue(s, threadId, messages, prior = '') {
   s.outbox ||= [];
-  s.outbox.push(...planDelivery(messages, storyView(s.story)).map(m => ({ ...m, threadId })));
+  s.outbox.push(...planDelivery(messages, storyView(s.story), { prior, nickname: s.profile.nickname }).map(m => ({ ...m, threadId })));
+}
+// 입력 중 구간은 도착 일정에서 추정한 값이다(실시간 입력 상태가 아니다). 인물과 시각만 화면으로 넘긴다.
+function typing(s) {
+  const queued=[...(s.outbox || [])].sort((a,b)=>a.deliver_at-b.deliver_at).map(m=>({threadId:m.threadId,sender:m.speaker,from:m.typing_at,until:m.deliver_at}));
+  const next=s.profile.onboarded && !queued.some(m=>m.threadId==='group') ? storyTyping(s.story,s.profile.nickname) : null;
+  return scheduledTyping([...queued,...(next ? [{threadId:'group',...next}] : [])]);
 }
 function tickStory(s) {
   if(!s.profile.onboarded)return;
-  const current=s.story || createStory(Date.now());
+  // 진행도가 없으면 저장된 단톡 이력을 먼저 본다. 이력이 있으면 환영을 다시 시작하지 않는다.
+  const current=ensureStory(s.story,Date.now(),()=>s.messages.filter(m=>m.thread_id==='group'));
   const busyUntil=Math.max(0,...(s.outbox || []).filter(m=>m.threadId==='group').map(m=>m.deliver_at));
   const next=advanceStory(current,Date.now(),s.profile.nickname,{busyUntil});
   s.story=next.state;
@@ -80,7 +108,7 @@ function snapshot(s) {
     profile: s.profile, aliases: s.aliases,
     characters: ids.map(id => ({ id, nickname: byId[id].nickname, displayName: s.aliases[id] || byId[id].nickname, age: byId[id].age, job: byId[id].job,
       status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: byId[id].avatar, photos: byId[id].photos || [byId[id].avatar] })),
-    threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt}] : [])], scene, mode: 'demo', remaining: 100,
+    threads, messages, pendingReplies: [...(s.outbox || []).map(m => ({ threadId:m.threadId, deliverAt:m.deliver_at })), ...(s.story && !s.story.finished ? [{threadId:'group',deliverAt:s.story.nextAt}] : [])], scene, typing: typing(s), now: Date.now(), mode: 'demo', remaining: 100,
   };
 }
 function context(s, threadId, cast, text, replyTo, initiating = false) {
@@ -119,20 +147,24 @@ async function sendMessage(payload) {
   flush(s);tickStory(s);
   s.outbox = (s.outbox || []).filter(m => m.threadId !== threadId);
   const reply = payload.replyTo ? s.messages.find(m => m.id === payload.replyTo && m.thread_id === threadId) : null;
-  const storyTurn=threadId==='group' && s.story ? interruptStory(s.story,Date.now(),text) : null;
+  const storyTurn=threadId==='group' && validStory(s.story) ? interruptStory(s.story,Date.now(),text) : null;
   if(storyTurn)s.story=storyTurn.state;
   addMessage(s, threadId, 'user', text, { replyTo: reply?.id || null });
   s.turns.push(requestId); save(s);
   const cast = threadId === 'group' ? chooseCast({...s,cast:storyView(s.story).cast}, text, reply?.sender || null, names) : [threadId];
   const turn = storyTurn?.reply ? {messages:storyTurn.reply.map(([speaker,line])=>({speaker,text:renderStoryText(line,s.profile.nickname),reply_to:null})),signals:detectSignals(text)} : demoResponder(context(s, threadId, cast, text, reply?.id || null));
-  enqueue(s, threadId, turn.messages);
+  enqueue(s, threadId, turn.messages, text);
   updateRelations(s, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, storyTurn?.attentionTarget);
   s.turn_count += 1;
   if (threadId === 'group') maybeContact(s);
   save(s); return snapshot(s);
 }
 
-export async function handle(path, body) {
+// 여러 탭이 같은 저장분을 동시에 읽고 쓰면 한쪽 변경이 덮이거나 같은 대사가 두 번 만들어진다.
+// 읽기→변경→저장을 탭 사이에서 한 번에 하나씩만 실행한다.
+const exclusive = fn => globalThis.navigator?.locks?.request ? navigator.locks.request(`${KEY}:lock`, fn) : fn();
+export const handle = (path, body) => exclusive(() => run(path, body));
+async function run(path, body) {
   if (path === 'state') return snapshot(load());
   if (path === 'message') return sendMessage(body || {});
   const s = load(); flush(s); body ||= {};

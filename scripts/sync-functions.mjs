@@ -17,6 +17,7 @@ export function generated() {
   });
   return {
     'story.js': banner + readFileSync(resolve(ROOT, 'public/story.js'), 'utf8'),
+    'pacing.js': banner + readFileSync(resolve(ROOT, 'public/pacing.js'), 'utf8'),
     'core.js': banner + readFileSync(resolve(ROOT, 'public/core.js'), 'utf8'),
     'photo-gallery.js': banner + readFileSync(resolve(ROOT, 'public/photo-gallery.js'), 'utf8'),
     'cards.js': `${banner}export default ${JSON.stringify(cards, null, 1)};\n`,

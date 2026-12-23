@@ -1,18 +1,20 @@
 // 자동 생성 파일 — scripts/sync-functions.mjs 가 만든다. 직접 고치지 말 것.
 // 서버(server.mjs)와 정적 배포용 브라우저 백엔드(local-api.js)가 함께 쓰는 순수 로직.
+// profiles[id] = [상태 메시지, 소개, 접속 중 활동]. 상태 메시지는 본인이 적어 둔 문구(빈칸 가능)이고
+// 접속·활동 표시는 세 번째 값과 현재 장면의 cast로만 만든다. 둘을 같은 값으로 돌려쓰지 않는다.
 export const profiles = {
   "momo": [
-    "작업 중",
+    "진짜최종_3.wav",
     "",
     "작업 중"
   ],
   "joy": [
-    "",
+    "댓글은 안 봐요 진짜로",
     "",
     "잠깐 쉬는 중"
   ],
   "dongdong": [
-    "답장 좀 느려요",
+    "울집 강아지 세계최고",
     "",
     "쉬는 시간"
   ],
@@ -22,66 +24,45 @@ export const profiles = {
     "잠깐 쉬는 중"
   ],
   "cell": [
-    "연락은 톡으로",
+    "still on film.",
     "",
     "촬영 대기 중"
   ],
   "jadu": [
-    "마감 중",
+    "편의점 신상은 못 참지",
     "",
     "작업 중"
   ],
   "dan": [
-    "요즘 바쁨",
+    "하루 물 2리터 (진행 중)",
     "",
     "잠깐 쉬는 중"
   ],
   "hoi": [
-    "답장 늦을 수 있어요",
+    "",
     "",
     "이동 중"
   ],
   "loop": [
-    "",
+    "오늘은 진짜 일찍잘거임",
     "",
     "잠깐 쉬는 중"
   ],
   "seori": [
-    "연습 중",
+    "집순이 맞음.",
     "",
     "이동 중"
   ]
 };
 
-// 체험용으로 압축한 실제 시간. 생성한 답장은 outbox에 저장하고 도착할 때만 공개한다.
-export const replyRhythms = {
-  momo: { style: 'mixed', first: [5000, 14000], busy: [22000, 45000], gap: [800, 1900], maxBubbles: 3 },
-  joy: { style: 'burst', first: [1000, 3500], busy: [5000, 11000], gap: [350, 1100], maxBubbles: 4 },
-  dongdong: { style: 'burst', first: [6000, 14000], busy: [25000, 55000], gap: [400, 1300], maxBubbles: 4 },
-  musique: { style: 'compact', first: [9000, 20000], busy: [30000, 60000], gap: [1400, 2800], maxBubbles: 2 },
-  cell: { style: 'collected', first: [10000, 24000], busy: [30000, 65000], gap: [1800, 3500], maxBubbles: 1 },
-  jadu: { style: 'collected', first: [10000, 23000], busy: [30000, 60000], gap: [1600, 3200], maxBubbles: 1 },
-  dan: { style: 'compact', first: [3500, 9000], busy: [18000, 35000], gap: [900, 2000], maxBubbles: 2 },
-  hoi: { style: 'collected', first: [12000, 28000], busy: [35000, 75000], gap: [1800, 3000], maxBubbles: 1 },
-  loop: { style: 'burst', first: [2000, 6000], busy: [18000, 40000], gap: [300, 1000], maxBubbles: 4 },
-  seori: { style: 'collected', first: [8000, 18000], busy: [25000, 50000], gap: [1200, 2400], maxBubbles: 1 },
-};
+// 답장 리듬과 도착 시각 계산은 pacing.js 한 곳에서 관리한다.
+import { replyRhythms, planReplies } from './pacing.js';
+export { replyRhythms };
 
-export function planDelivery(messages, scene, { now = Date.now(), random = Math.random } = {}) {
-  const active = typeof scene === 'object' ? scene.cast : scenes[typeof scene === 'number' ? scene : 0]?.cast || [];
-  const lastBySpeaker = new Map();
-  const between = ([min, max]) => Math.round(min + Math.max(0, Math.min(1, random())) * (max - min));
-  let previous = now;
-  return messages.map(m => {
-    const id = m.speaker || m.sender, rhythm = replyRhythms[id] || replyRhythms.momo;
-    const last = lastBySpeaker.get(id);
-    // 접속 중이어도 가끔 작업에 집중하느라 늦게 답한다.
-    const busy = !active.includes(id) || random() < 0.22;
-    const due = last === undefined ? now + between(busy ? rhythm.busy : rhythm.first) : last + between(rhythm.gap);
-    const deliver_at = Math.max(previous + 150, due);
-    previous = deliver_at; lastBySpeaker.set(id, deliver_at);
-    return { ...m, deliver_at };
-  });
+// 생성한 답장은 outbox에 저장하고 도착할 때만 공개한다. scene은 장면 번호(구버전)나 { cast }.
+export function planDelivery(messages, scene, options = {}) {
+  const cast = typeof scene === 'object' ? scene?.cast || [] : scenes[typeof scene === 'number' ? scene : 0]?.cast || [];
+  return planReplies(messages, { ...options, cast });
 }
 
 export const defaultProfile = () => ({ nickname: '', age: null, status: '', avatar: null, photos: [], onboarded: false });
@@ -191,6 +172,9 @@ export function detectSignals(text) {
   };
   return Object.entries(rules).filter(([, rule]) => rule.test(text)).map(([trait]) => ({ trait, evidence: text.slice(0, 120) }));
 }
+// AI가 유저의 실제 가치관과 해당 인물의 기존 취향이 맞는 근거를 읽었을 때만 사용한다.
+// 일반적인 키워드 탐지는 이 신호를 생성하지 않는다.
+export const valueSignalTypes = ['momo','joy','dongdong','musique','cell','jadu','dan','hoi','loop','seori'].map(id => `values_${id}`);
 export const weights = {
   momo: { daily: 2, humor: 1, care: 2, thoughtful: 1, direct_interest: -1, universal_flirt: -3, patronizing: -3 },
   joy: { humor: 3, daily: 1, universal_flirt: -3, patronizing: -2, dismissive: -2 },
@@ -203,6 +187,12 @@ export const weights = {
   loop: { calm: 1, thoughtful: 1, humor: 3, direct_interest: 1, universal_flirt: -3 },
   seori: { calm: 3, humor: 2, care: 1, universal_flirt: -3 },
 };
+for (const id of Object.keys(weights)) weights[id][`values_${id}`] = 3;
+
+export function contactReason(id, evidence = []) {
+  const match = evidence.findLast(e => e.traits?.includes(`values_${id}`));
+  return match ? { text:match.value_evidence || match.text, basis:'단톡에서 실제로 밝힌 가치관과 이 인물의 기존 취향이 맞은 지점. 해당 발언에 관해 짧게 대화를 이어간다.' } : null;
+}
 
 export function chooseCast(state, text, replySender = null, names = {}) {
   const mentions = nickname => {

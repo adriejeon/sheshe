@@ -56,7 +56,8 @@
 .friend-profile .friend-name:last-child{margin-bottom:0}
 /* Profile photo albums: keep the original composition, including full-body shots. */
 .profile-hero{height:auto;aspect-ratio:1;touch-action:pan-y}
-.profile-hero>img{object-fit:contain;object-position:center;filter:none;user-select:none;-webkit-user-drag:none}
+.photo-stage{overflow:hidden}.profile-hero .photo-stage{position:absolute;inset:0;cursor:zoom-in}
+.photo-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;filter:none;user-select:none;-webkit-user-drag:none}
 .profile-photo-empty{height:100%;display:grid;place-items:center}
 .profile-photo-empty .avatar{width:110px;height:110px;border-radius:36px}
 .photo-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:36px;height:44px;border-radius:14px;background:#26272c82;color:#fff;display:grid;place-items:center}
@@ -67,7 +68,7 @@
 .photo-thumbnails button[aria-pressed=true]{border-color:var(--charcoal);opacity:1}
 .photo-thumbnails button img{width:100%;height:100%;object-fit:cover;border-radius:7px}
 .full-photo{touch-action:pan-y}
-.full-photo>img{width:min(calc(100% - 100px),1000px);height:calc(100% - 145px);object-fit:contain;user-select:none;-webkit-user-drag:none}
+.full-photo .photo-stage{position:relative;width:min(calc(100% - 100px),1000px);height:calc(100% - 145px)}.full-photo .photo-layer{width:100%;height:100%}
 .full-photo .photo-nav{width:42px;height:52px;background:#ffffff20}
 .full-photo .photo-counter{top:22px;bottom:auto}
 .full-photo .photo-thumbnails{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:0;right:0}
@@ -86,4 +87,31 @@
 .photo-add.busy{opacity:.5;pointer-events:none}
 .photo-add:focus-within,.photo-thumbnails button:focus-visible,.photo-nav:focus-visible{outline:2px solid #758575;outline-offset:3px}
 .my-photos-button{display:block;margin:0 auto}
-@media(max-width:480px){.full-photo>img{width:100%;height:calc(100% - 145px)}.full-photo .photo-nav{width:32px;height:46px}.full-photo .photo-prev{left:6px}.full-photo .photo-next{right:6px}}
+@media(max-width:480px){.full-photo .photo-stage{width:100%;height:calc(100% - 145px)}.full-photo .photo-nav{width:32px;height:46px}.full-photo .photo-prev{left:6px}.full-photo .photo-next{right:6px}}
+
+/* 움직임: 새로 도착한 말풍선과 프로필 사진 전환. 모션 감소 설정에서는 위쪽의 전역 규칙이 모두 끈다. */
+.message-head,.message-items,.message-tail,.composer-extras{display:contents}
+.message.arriving{animation:message-in .22s ease-out both}
+@keyframes message-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.jump-latest:not([hidden]){animation:message-in .18s ease-out both}
+.photo-layer.from-next{animation:photo-in-next .22s ease-out both}
+.photo-layer.from-prev{animation:photo-in-prev .22s ease-out both}
+.photo-layer.leaving{animation:photo-out .22s ease-out both;pointer-events:none}
+.photo-layer.leaving.to-prev{--photo-exit:-18px}
+.photo-layer.leaving.to-next{--photo-exit:18px}
+@keyframes photo-in-next{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+@keyframes photo-in-prev{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@keyframes photo-out{from{opacity:1;transform:none}to{opacity:0;transform:translateX(var(--photo-exit,0))}}
+/* 입력 중 표시: 입력창 바로 위에 떠 있고, 그 자리는 목록 끝에 미리 비워 둔다(등장·퇴장이 레이아웃을 밀지 않는다). */
+.message-scroll::after{content:"";display:block;height:16px}
+.typing-indicator{position:absolute;left:max(28px,calc((100% - 760px)/2));bottom:100%;margin-bottom:8px;display:flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:13px;background:#fffffff2;border:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1;white-space:nowrap;pointer-events:none;z-index:2;opacity:0;transform:translateY(4px);visibility:hidden;transition:opacity .18s ease,transform .18s ease,visibility 0s linear .18s}
+.typing-indicator.on{opacity:1;transform:none;visibility:visible;transition-delay:0s}
+.typing-indicator.dm .typing-who{display:none}
+.typing-dots{display:flex;align-items:center;gap:3px}
+.typing-dots i{width:4px;height:4px;border-radius:50%;background:var(--gray);opacity:.35}
+.typing-indicator.on .typing-dots i{animation:typing-dot 1.4s ease-in-out infinite}
+.typing-dots i:nth-child(2){animation-delay:.18s}
+.typing-dots i:nth-child(3){animation-delay:.36s}
+@keyframes typing-dot{0%,60%,100%{opacity:.3;transform:none}30%{opacity:.9;transform:translateY(-2px)}}
+@media(max-width:760px),(max-height:500px){.typing-indicator{left:17px;margin-bottom:6px}}
+@media(prefers-reduced-motion:reduce){.typing-dots i{opacity:.6}.typing-indicator.dm .typing-who{display:inline}}

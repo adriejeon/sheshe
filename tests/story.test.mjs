@@ -23,8 +23,11 @@ test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으�
 
 test('오프라인에 쌓인 대사를 몰아서 보내지 않고 다음 말풍선부터 간격을 유지',()=>{
  const state=createStory(0),now=5*86400000;
- const a=advanceStory(state,now,'하늘');assert.equal(a.messages.length,1);assert(a.state.nextAt>now);
- const b=advanceStory(a.state,now,'하늘');assert.equal(b.messages.length,0);
+ // 재접속한 순간에는 밀린 대사를 던지지 않는다. 지금부터 쓰는 것처럼 잠깐 뒤에 한 줄만 잇는다.
+ const back=advanceStory(state,now,'하늘');assert.equal(back.messages.length,0);
+ assert(back.state.nextAt>=now+1500 && back.state.nextAt<=now+8000);
+ const a=advanceStory(back.state,back.state.nextAt,'하늘');assert.equal(a.messages.length,1);assert(a.state.nextAt>back.state.nextAt);
+ const b=advanceStory(a.state,back.state.nextAt,'하늘');assert.equal(b.messages.length,0);
  assert.equal(state.line,0); // pure operation, caller's persisted state is untouched
 });
 
@@ -36,13 +39,11 @@ test('유저가 끼어들면 미완성 농담의 나머지는 건너뛰고 다�
  assert.equal(next.messages[0].text.includes('안녕ㅋㅋ 나는 지민'),false);
 });
 
-test('준비된 선택 답장은 실제 공개된 질문에만 연결하고 질문·모호한 부정은 AI로 넘김',()=>{
- let state={...createStory(0),episode:1,choice:'side'};
- let out=interruptStory(state,100,'난 지민 편');assert.equal(out.reply[0][0],'joy');
- assert.equal(out.state.choices.side.evidence,'난 지민 편');
- for(const text of ['지민 편은 아니야','왜 지민 편이어야 해?','지민이랑 다인 둘 다','다른 얘기 해보자'])assert.equal(interruptStory(state,100,text).reply,null,text);
- state={...state,choice:null};assert.equal(interruptStory(state,100,'난 지민 편').reply,null);
- state={...state,choice:'bread'};assert.equal(interruptStory(state,100,'소금빵 안 좋아').state.choices.bread.option,'no');
+test('가치관 답변은 고정 선택지나 정답으로 판정하지 않고 자유 대화로 전달',()=>{
+ const state={...createStory(0),episode:1,choice:'side'};
+ for(const text of ['난 지민 편','나는 좋아해도 혼자만의 시간이 필요해','기다리는 건 싫어','그 얘기는 하고 싶지 않아']) {
+   const out=interruptStory(state,100,text);assert.equal(out.reply,null);assert.equal(out.attentionTarget,null);
+ }
 });
 
 test('이미 보낸 인사와 새 유저의 인사를 구분하고 첫 인사는 무료로 자연스럽게 받음',()=>{
@@ -92,16 +93,14 @@ test('스토리 진행 위치는 서버 재시작 뒤에도 이어지고 과거 
  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
 
-test('공개 선택의 관심 점수는 지목한 인물에게만 더해지고 자동 대사는 점수를 올리지 않음',async()=>{
+test('자동 대사·주제 질문을 읽기만 해서는 관심 점수가 오르지 않음',()=>{
  const store=createStore();let now=Date.now();
- try{
+ try {
    const sid=store.createSession().id;onboard(store,sid);const app=createApp({store,now:()=>now,delivery:false});app.snapshot(sid);
-   const story={...createStory(now),episode:1,visibleEpisode:0,choice:'side'};store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(story),sid);
-   await app.sendMessage(sid,{threadId:'group',text:'난 지민 편',requestId:'public_choice_001'});
-   assert.equal(store.get('SELECT interest FROM relations WHERE session_id=? AND character_id=?',sid,'joy').interest,2);
-   assert.equal(store.get('SELECT interest FROM relations WHERE session_id=? AND character_id=?',sid,'dongdong').interest,0);
+   for(let i=0;i<25;i++){now=store.session(sid).story.nextAt;app.snapshot(sid);}
+   for(const r of store.all('SELECT * FROM relations WHERE session_id=?',sid))assert.equal(r.interest,0);
    assert.equal(app.snapshot(sid).remaining,100);
- }finally{store.db.close();}
+ } finally { store.db.close(); }
 });
 
 test('자리를 비운 사이 생성 답장이 도착했더라도 자동 대사가 바로 추월하지 않음',async()=>{

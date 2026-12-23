@@ -3,9 +3,10 @@
 // userId는 반드시 검증된 토큰에서 온 값이어야 한다(http.js 참고). 본문 값은 신뢰하지 않는다.
 import { AppError, validateTurn } from './ai.js';
 import { profilePhotoUpdate } from './generated/photo-gallery.js';
-import { profiles, scenes, weights, detectSignals, chooseCast, defaultProfile, normalizeProfile, planDelivery, replyRhythms } from './generated/core.js';
+import { profiles, scenes, weights, detectSignals, chooseCast, defaultProfile, normalizeProfile, planDelivery, replyRhythms, contactReason } from './generated/core.js';
 
-import { renderStoryText, createStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel } from './generated/story.js';
+import { renderStoryText, ensureStory, validStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping } from './generated/story.js';
+import { scheduledTyping } from './generated/pacing.js';
 
 const asText = (value, max = 1000) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const times = scenes.map(s => s.time);
@@ -22,7 +23,9 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     if (!stories) return null;
     const status=await rpc('sheshe_story_status',{p_user:userId});
     if(!status.profile.onboarded)return status;
-    const current=status.story || createStory(now());
+    // 진행도가 없으면 저장된 단톡 이력을 먼저 읽는다. 이력이 있으면 환영을 다시 시작하지 않는다.
+    const history=validStory(status.story) ? [] : (await rpc('sheshe_snapshot',{p_user:userId})).messages.filter(m=>m.thread_id==='group');
+    const current=ensureStory(status.story,now(),()=>history);
     const next=advanceStory(current,now(),status.profile.nickname,{busyUntil:status.busyUntil,pending:status.pending});
     if(JSON.stringify(next.state)!==JSON.stringify(status.story)) {
       const ok=await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:next.messages});
@@ -34,7 +37,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   async function interrupt(userId,text) {
     if(!stories)return null;
     for(let i=0;i<3;i++) {
-      const status=await rpc('sheshe_story_status',{p_user:userId});if(!status.story)return null;
+      const status=await rpc('sheshe_story_status',{p_user:userId});if(!validStory(status.story))return null;
       const next=interruptStory(status.story,now(),text);
       if(await rpc('sheshe_story_save',{p_user:userId,p_expected:status.story,p_next:next.state,p_messages:[],p_interrupt:true}))
         return next.reply ? {messages:next.reply.map(([speaker,text])=>({speaker,text:renderStoryText(text,status.profile.nickname),reply_to:null})),target:next.attentionTarget} : null;
@@ -43,7 +46,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   }
   async function snapshot(userId) {
     await rpc('sheshe_flush_outbox', { p_user: userId });
-    await tickStory(userId);
+    const status = await tickStory(userId);
     const data = await rpc('sheshe_snapshot', { p_user: userId });
     const state = data.session; const cast = sceneFor(state).cast; const messages = data.messages;
     const threads = data.threads.map(thread => {
@@ -51,10 +54,17 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       return { id: thread.id, kind: thread.id === 'group' ? 'group' : 'dm', characterId: thread.id === 'group' ? null : thread.id,
         readSeq: thread.read_seq, unread: own.filter(m => m.seq > thread.read_seq && m.sender !== 'user').length, lastMessage: own.at(-1) || null };
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
-    return { profile: normalizeProfile(state.profile), aliases: state.aliases,
+    // 방마다 가장 먼저 도착할 예약 한 건: 도착 시각과, 있으면 인물·입력 시작 시각(대사 내용은 가져오지 않는다).
+    // 입력 중 구간은 실시간 입력 상태가 아니라 도착 일정에서 추정한 값이다.
+    const queued = await rpc('sheshe_pending_replies', { p_user: userId });
+    const held = queued.some(m => m.threadId === 'group') || Boolean(status?.pending);
+    const profile = normalizeProfile(state.profile);
+    const nextLine = stories && !held && profile.onboarded && validStory(state.story) ? storyTyping(state.story, profile.nickname) : null;
+    return { profile, aliases: state.aliases,
       characters: characterIds.map(id => { const card = characters[id].public_card; return { id, nickname: card.nickname, displayName: state.aliases[id] || card.nickname, age: card.age, job: card.job,
         status: profiles[id][0], bio: profiles[id][1], presence: cast.includes(id) ? profiles[id][2] : '잠시 자리 비움', active: cast.includes(id), avatar: characters[id].avatar, photos: characters[id].photos || [characters[id].avatar] }; }),
-      pendingReplies: [...await rpc('sheshe_pending_replies', { p_user: userId }), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
+      pendingReplies: [...queued.map(m => ({ threadId:m.threadId, deliverAt:m.deliverAt })), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
+      typing: scheduledTyping([...queued.map(m => ({ threadId:m.threadId, sender:m.sender, from:m.typingAt, until:m.deliverAt })), ...(nextLine ? [{ threadId:'group', ...nextLine }] : [])]), now: now(),
       threads, messages, scene: sceneFor(state),
       mode, remaining: Math.max(0, perUser - (data.calls || 0)),
     };
@@ -67,9 +77,10 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       story: stories ? storyContext(state.story,cast,Object.fromEntries(cast.map(id=>[id,attentionLevel(history.relations[id])]))) : null,
       player: { nickname: state.profile.nickname, age: state.profile.age },
       channel: isPrivate ? '개인톡' : '단톡', initiating,
+      contact_reason: initiating ? contactReason(cast[0],history.relations[cast[0]]?.evidence || []) : null,
       characters: cast.map(id => isPrivate
         ? { id, ...characters[id].public_card, messaging: replyRhythms[id], private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
-        : { id, ...characters[id].public_card, messaging: replyRhythms[id] }),
+        : { id, ...characters[id].public_card, messaging: replyRhythms[id], attraction:characters[id].own_private_card?.preferences?.attracted_to, courtship_pace:characters[id].own_private_card?.preferences?.attraction_pace }),
       group_history: history.group_history.map(m => ({ ...m, text: m.text.slice(0, 450) })),
       own_private_history: history.own_history.map(m => ({ ...m, text: m.text.slice(0, 600) })),
       user_message: text, reply_to: replyTo,
@@ -77,8 +88,9 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     };
   }
 
-  const outgoing = (messages, state) => (delivery ? planDelivery(messages, stories ? sceneFor(state) : state.scene, { now: now(), random }) : messages)
-    .map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to, ...(m.deliver_at ? { deliver_at: m.deliver_at } : {}) }));
+  // prior: 답장이 읽을 사용자 발언, elapsed: 이미 생성에 쓴 시간(대기를 중복해 더하지 않는다).
+  const outgoing = (messages, state, { prior = '', elapsed = 0 } = {}) => (delivery ? planDelivery(messages, stories ? sceneFor(state) : state.scene, { now: now(), random, prior, elapsed, nickname: state.profile?.nickname || '' }) : messages)
+    .map(m => ({ sender: m.speaker, text: m.text, reply_to: m.reply_to, ...(m.deliver_at ? { deliver_at: m.deliver_at, typing_at: m.typing_at, quiet_ms: m.quiet_ms } : {}) }));
 
   async function generate(userId, context) {
     const reserved = await rpc('sheshe_reserve_call', { p_user: userId, p_per_user: perUser, p_per_day: perDay });
@@ -95,7 +107,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       const r = relations[id] || { familiarity: 0, interest: 0, evidence: [] };
       let delta = signals.reduce((n, s) => n + (weights[id][s.trait] || 0), 0) + (id===attentionTarget ? 2 : 0);
       if (id === 'dongdong' && r.familiarity >= 3 && signals.some(s => s.trait === 'direct_interest') && r.evidence.some(e => e.traits?.includes('direct_interest'))) delta = -4;
-      return { id, delta: Math.max(-4, Math.min(3, delta)), entry: { text: text.slice(0, 180), traits: signals.map(s => s.trait) } };
+      return { id, delta: Math.max(-4, Math.min(3, delta)), entry: { text: text.slice(0, 180), traits: signals.map(s => s.trait), value_evidence:signals.find(s => s.trait === `values_${id}`)?.evidence || null } };
     });
   }
 
@@ -115,6 +127,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     if (!requestId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new AppError(400, '메시지를 다시 보내줘.', 'INVALID_REQUEST');
     if (threadId !== 'group' && !characters[threadId]) throw new AppError(404, '대화방을 찾지 못했어.');
     const begin = () => rpc('sheshe_begin_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId, p_text: text, p_reply_to: payload.replyTo ? asText(payload.replyTo, 100) : null, p_times: times });
+    const started = now();
     let turnState = await begin();
     // 같은 요청이 이미 처리 중이면 끝날 때까지 기다린다(AI를 한 번만 호출).
     for (let i = 0; turnState.status === 'busy' && i < busyWaits; i++) { await sleep(1000); turnState = await begin(); }
@@ -129,7 +142,7 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       history.reply_target = turnState.reply_target || null;
       const turn = scripted ? {messages:scripted.messages,signals:detectSignals(text)} : await generate(userId, buildContext(state, threadId, cast, text, turnState.reply_to || null, history));
       await rpc('sheshe_complete_turn', { p_user: userId, p_request_id: requestId, p_thread: threadId,
-        p_messages: outgoing(turn.messages, state),
+        p_messages: outgoing(turn.messages, state, { prior: text, elapsed: now() - started }),
         p_relations: relationUpdates([...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, history.relations, scripted?.target), p_times: times });
     } catch (error) {
       await rpc('sheshe_fail_turn', { p_user: userId, p_request_id: requestId }).catch(() => {});
@@ -145,7 +158,11 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     await rpc('sheshe_flush_outbox', { p_user: userId });
     if (method === 'GET' && path === 'state') return snapshot(userId);
     if (method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
-    if (path === 'message') return sendMessage(userId, state, body);
+    if (path === 'message') {
+      // 앱 업데이트 뒤 첫 요청이 전송이어도 구버전 관계 기억을 생성 문맥에 넣지 않는다.
+      await tickStory(userId);
+      return sendMessage(userId, state, body);
+    }
     if (path === 'profile') {
       const nickname = asText(body.nickname, 16);
       if (!nickname) throw new AppError(400, '대화명을 한 글자 이상 적어줘.');

@@ -22,6 +22,13 @@ const ib = (name, action, label, attrs='') => { const extraClass=/class="([^"]*)
 let state, tab='chats', selected=null, search='', showSearch=false, pending=null, failed=null, replyTo=null, emojiOpen=false, mediaOpen=false, modal=null, modalError='', uploadPhotos=null, photoUploadBusy=false, swipeMutedUntil=0;
 const drafts = new Map();
 let unreadBoundary = null, readTimer = null, refreshTimer = null;
+// stateEpoch: 화면 상태가 바뀔 때마다 올린다. 그 전에 출발한 조회 응답이 늦게 도착하면 버린다.
+let stateEpoch = 0, pinned = true, followUntil = 0, sizeWatch = null;
+// 서버 시계와 이 기기 시계의 차이. 도착·입력 중 시각은 서버 기준이라 비교할 때 더한다.
+let clockSkew = 0, typingTimer = null;
+const typingSaid = { sender:null, at:0 };
+const serverNow = () => Date.now() + clockSkew;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const readRequests = new Set();
 const app = $('#app'), modalRoot = $('#modal-root');
 const person = id => state.characters.find(c => c.id === id);
@@ -37,28 +44,113 @@ const backendMode = document.querySelector('meta[name="sheshe-backend"]')?.conte
 const localBackend = backendMode === 'local' ? import('./local-api.js') : backendMode === 'supabase' ? import('./supabase-api.js') : null;
 async function api(path, body) { if(localBackend) return (await localBackend).handle(path, body); const res = await fetch(`api/${path}`, { method:body === undefined ? 'GET' : 'POST', credentials:'same-origin', headers:body === undefined ? {} : {'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body) }); const data = await res.json(); if(!res.ok) throw new Error(data.error || '연결을 확인해줘.'); return data; }
 function toast(text, id) { const el = document.createElement('div'); el.className='toast'; el.innerHTML = id ? `${avatar(id)}<div><strong>${esc(name(id))}에게 개인톡이 왔어</strong><small>${esc(text)}</small></div><button data-open-dm="${id}">보기</button>` : `<div>${esc(text)}</div>`; $('#toast-root').append(el); el.querySelector('button')?.addEventListener('click',()=>{openChat(id);el.remove();}); setTimeout(()=>el.remove(),id?7000:3500); }
-function accept(next, {notify=true}={}) { const previousMessages=new Set(state?.messages.map(m=>m.id) || []); const previousIds=new Set(state?.threads.map(t=>t.id) || []); state=next; scheduleRefresh(); if(notify) for(const t of state.threads.filter(t=>t.kind==='dm' && t.id!==selected && t.lastMessage?.sender!=='user' && t.lastMessage && !previousMessages.has(t.lastMessage.id))) { if(!localStorage.getItem(`mute:${t.id}`)) toast(t.lastMessage.text,t.id); } if(selected && !state.threads.some(t=>t.id===selected)) selected=null; return previousIds; }
+function accept(next, {notify=true}={}) { stateEpoch++; const previousMessages=new Set(state?.messages.map(m=>m.id) || []); const previousIds=new Set(state?.threads.map(t=>t.id) || []); state=next; if(Number.isFinite(next.now)) clockSkew=next.now-Date.now(); scheduleRefresh(); syncTyping(); if(notify) for(const t of state.threads.filter(t=>t.kind==='dm' && t.id!==selected && t.lastMessage?.sender!=='user' && t.lastMessage && !previousMessages.has(t.lastMessage.id))) { if(!localStorage.getItem(`mute:${t.id}`)) toast(t.lastMessage.text,t.id); } if(selected && !state.threads.some(t=>t.id===selected)) selected=null; return previousIds; }
 function navButton(id, glyph, label, mobile=false) { const unread=state.threads.some(t=>t.unread); return `<button class="${mobile?'':'rail-'}${mobile?'':'button'} ${tab===id?'active':''}" data-action="tab" data-id="${id}" aria-label="${label}">${icon(glyph,22)}${mobile?`<span>${label}</span>`:''}${id==='chats'&&unread?'<i class="nav-dot"></i>':''}</button>`; }
+// 바뀐 부분만 갈아 끼운다. 전체를 다시 그리면 스크롤·입력 중인 글자·사진이 매번 끊긴다.
+function patch(el, html) { if(!el || el._html===html) return false; el.innerHTML=html; el._html=html; return true; }
+function railHTML() { return `<button class="rail-logo" data-action="tab" data-id="chats" aria-label="쉬쉬 홈">sh<span>.</span></button>${navButton('chats','chat','대화')}${navButton('friends','friends','친구')}<div class="rail-bottom">${navButton('me','me','내 프로필')}<button class="rail-self" data-action="edit-profile" aria-label="내 프로필 편집">${avatar('user')}</button></div>`; }
 function render({bottom=false,entry=false}={}) {
  if(!state) return;
- const oldScroll=$('.message-scroll')?.scrollTop || 0; const oldList=$('.list-pane')?.scrollTop || 0; const input=$('#message-input'); const focused=input===document.activeElement; const pos=input?.selectionStart;
+ const input=$('#message-input');
  if(input?.dataset.thread) drafts.set(input.dataset.thread,input.value);
- app.innerHTML=`<div class="app-shell ${selected?'in-chat':''}"><aside class="rail"><button class="rail-logo" data-action="tab" data-id="chats" aria-label="쉬쉬 홈">sh<span>.</span></button>${navButton('chats','chat','대화')}${navButton('friends','friends','친구')}<div class="rail-bottom">${navButton('me','me','내 프로필')}<button class="rail-self" data-action="edit-profile" aria-label="내 프로필 편집">${avatar('user')}</button></div></aside><section class="list-pane" aria-label="${tab==='chats'?'대화 목록':tab==='friends'?'친구 목록':'내 프로필'}">${listPane()}</section><main class="conversation" aria-label="채팅">${selected?conversation():welcome()}</main><nav class="mobile-nav" aria-label="메인 메뉴">${navButton('chats','chat','대화',true)}${navButton('friends','friends','친구',true)}${navButton('me','me','내 프로필',true)}</nav></div>`;
- if($('.list-pane')) $('.list-pane').scrollTop=oldList;
- const scroll=$('.message-scroll');
- if(scroll) {
-   scroll.scrollTop=bottom?scroll.scrollHeight:oldScroll;
-   if(entry && unreadBoundary) {
-     const marker=$('.unread-divider');
-     if(marker) scroll.scrollTop=Math.max(0,marker.offsetTop-scroll.offsetTop-12);
-   }
-   scroll.addEventListener('scroll',()=>{
+ if(!$('.app-shell')) app.innerHTML='<div class="app-shell"><aside class="rail"></aside><section class="list-pane"></section><main class="conversation" aria-label="채팅"></main><nav class="mobile-nav" aria-label="메인 메뉴"></nav></div>';
+ $('.app-shell').classList.toggle('in-chat',Boolean(selected));
+ patch($('.rail'),railHTML());
+ const list=$('.list-pane');list.setAttribute('aria-label',tab==='chats'?'대화 목록':tab==='friends'?'친구 목록':'내 프로필');
+ patch(list,listPane());
+ patch($('.mobile-nav'),`${navButton('chats','chat','대화',true)}${navButton('friends','friends','친구',true)}${navButton('me','me','내 프로필',true)}`);
+ renderConversation({bottom,entry});
+ if(showSearch && document.activeElement?.id!=='message-input') $('#list-search')?.focus({preventScroll:true});
+}
+function node(html, key) { const t=document.createElement('template'); t.innerHTML=html; const el=t.content.firstElementChild; el.dataset.key=key; el._html=html; return el; }
+// 키가 같은 말풍선은 그대로 두고 새 것만 끼워 넣는다. 새로 만든 요소를 돌려준다.
+function syncItems(box, items) {
+ const old=new Map([...box.children].map(el=>[el.dataset.key,el])); const added=[]; let cursor=box.firstElementChild;
+ for(const item of items) {
+   let el=old.get(item.key);
+   if(el) { old.delete(item.key); if(el._html!==item.html) { const next=node(item.html,item.key); el.replaceWith(next); if(cursor===el) cursor=next; el=next; } }
+   else { el=node(item.html,item.key); added.push({el,item}); }
+   if(el===cursor) cursor=cursor.nextElementSibling; else box.insertBefore(el,cursor);
+ }
+ for(const el of old.values()) el.remove();
+ return added;
+}
+// 등장 효과는 한 번만: 끝나면 표시를 지워 이후 갱신에서 다시 재생되지 않게 한다.
+function settle(el) { el.classList.add('arriving'); const done=()=>el.classList.remove('arriving'); el.addEventListener('animationend',done,{once:true}); setTimeout(done,600); }
+function toBottom(scroll, smooth=false) {
+ const far=scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight>scroll.clientHeight*1.5;
+ pinned=true;
+ if(smooth && !far && !calm()) { followUntil=Date.now()+600; scroll.scrollTo({top:scroll.scrollHeight,behavior:'smooth'}); }
+ else scroll.scrollTop=scroll.scrollHeight;
+}
+function renderConversation({bottom=false,entry=false}={}) {
+ const main=$('.conversation');
+ if(!selected) { sizeWatch?.disconnect(); if(main.dataset.thread) { delete main.dataset.thread; main._html=null; } patch(main,welcome()); return; }
+ const group=selected==='group', c=person(selected);
+ const rebuilt=entry || main.dataset.thread!==selected || !$('.message-scroll',main);
+ if(rebuilt) {
+   const focused=document.activeElement?.id==='message-input';
+   main._html=null; main.dataset.thread=selected;
+   main.innerHTML=`<header class="chat-header"></header><div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="message-head"></div><div class="message-items"></div><div class="message-tail"></div></div><button class="jump-latest" data-action="latest" hidden></button><div class="composer-area"><div class="typing-indicator" aria-hidden="true"><span class="typing-who"></span><span class="typing-dots"><i></i><i></i><i></i></span></div><span class="sr-only typing-status" role="status"></span><div class="composer-extras"></div><form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지"></textarea><button class="send-button" type="submit" aria-label="메시지 보내기">${icon('send',19)}</button></div></form><p class="composer-caption"></p></div>`;
+   const fresh=$('.message-scroll',main);
+   fresh.addEventListener('scroll',()=>{
+     // 따라 내려가는 동안의 중간 위치는 '위로 올려 읽는 중'으로 보지 않는다.
+     if(Date.now()>=followUntil || nearBottom(fresh)) pinned=nearBottom(fresh);
      clearTimeout(readTimer);readTimer=setTimeout(markRead,180);updateJump();
    },{passive:true});
-   updateJump();
+   for(const type of ['wheel','touchstart','pointerdown']) fresh.addEventListener(type,()=>{followUntil=0;},{passive:true});
+   // 입력창 높이·이모지 패널·모바일 키보드로 영역이 줄어도 하단을 보고 있었다면 하단을 유지한다.
+   sizeWatch?.disconnect();
+   if(globalThis.ResizeObserver) { sizeWatch=new ResizeObserver(()=>{ if(pinned && fresh.isConnected) fresh.scrollTop=fresh.scrollHeight; }); sizeWatch.observe(fresh); }
+   if(focused) $('#message-input').focus({preventScroll:true});
  }
- if(focused && $('#message-input')) { $('#message-input').focus({preventScroll:true}); $('#message-input').setSelectionRange(pos,pos); }
- if(showSearch && !focused) $('#list-search')?.focus({preventScroll:true});
+ const scroll=$('.message-scroll',main), wasBottom=rebuilt || pinned || nearBottom(scroll);
+ const msgs=state.messages.filter(m=>m.thread_id===selected); const quote=state.messages.find(m=>m.id===replyTo);
+ const pendingHere=pending?.threadId===selected;
+ patch($('.chat-header',main),`${ib('back','back','대화 목록으로','class="back-button icon-button"')}<button class="header-person" data-action="${group?'members':'profile'}" data-id="${group?'':selected}">${group?groupAvatar('small'):avatar(selected)}<div><h1 class="chat-header-title">${group?'쉬쉬하는 사이':esc(c.displayName)}</h1><div class="chat-header-meta">${group?`<span class="header-presence-dot"></span>${state.scene.cast.length}명이 잠깐 수다 중`:`${esc(c.presence)}`}</div></div></button><div class="chat-header-actions">${group?`<button class="members-button" data-action="members">${icon('friends',16)} 11</button>`:''}${ib('more','chat-menu','대화 메뉴')}</div>`);
+ patch($('.message-head',main),`<div class="day-divider"><span>함께한 ${state.scene.day}일째</span></div>${group?`<div class="system-note">${esc(state.profile.nickname)}님이 들어왔어요.</div>`:!msgs.length?`<div class="dm-empty">${avatar(selected)}<h2>${esc(c.displayName)}에게 먼저 인사해봐.</h2><p>${c.status?`${esc(c.status)}<br>`:''}어떤 이야기부터 나눠볼까?</p><div class="suggestions"><button class="suggestion" data-action="suggest" data-text="안녕! 지금 뭐 하고 있어?">지금 뭐 하고 있어?</button><button class="suggestion" data-action="suggest" data-text="오늘 하루는 어땠어?">오늘 하루는 어땠어?</button></div></div>`:''}`);
+ const added=syncItems($('.message-items',main),msgs.flatMap(m=>[...(m.id===unreadBoundary?[{key:'unread-divider',html:'<div class="unread-divider" role="separator" aria-label="여기까지 읽은 메시지"><span>여기까지 읽은 메시지</span></div>'}]:[]),{key:m.id,html:messageHTML(m),message:m}]));
+ // 등장 효과는 지금 막 도착한 상대 메시지에만. 이력 복원·방 입장·내 메시지의 저장 확정에는 붙이지 않는다.
+ // 자리를 비운 사이 이미 도착해 있던 메시지는 조용히 끼워 넣는다(새 메시지처럼 재생하지 않는다).
+ const arrived=rebuilt?[]:added.filter(x=>x.item.message && x.item.message.sender!=='user' && serverNow()-Number(x.item.message.created_at)<12000);
+ for(const x of arrived) settle(x.el);
+ const tailChanged=patch($('.message-tail',main),`${pendingHere&&!msgs.some(m=>m.id===pending.persistedId)?messageHTML({...pending,id:'optimistic',thread_id:selected,sender:'user',display_time:'',reply_to:pending.replyTo,optimistic:true}):''}${failed?.threadId===selected?`<div class="send-error"><span>${esc(failed.error)}</span><button data-action="retry">다시 시도</button><button data-action="dismiss-error" aria-label="오류 닫기">${icon('close',15)}</button></div>`:''}`);
+ patch($('.composer-extras',main),`${quote?`<div class="reply-preview"><div><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text)}</span></div>${ib('close','cancel-reply','답장 취소')}</div>`:''}${emojiOpen?`<div class="emoji-picker">${['☺️','🤍','ㅋㅋ','🥹','🫶','😴','👀','🎧','☕','🙃','✨','ㅠㅠ'].map(e=>`<button data-action="emoji" data-text="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`:''}${mediaOpen?`<div class="media-menu"><button data-action="members">${icon('friends',18)}친구 프로필 보기</button><button data-action="emojis">${icon('smile',18)}이모지 보내기</button></div>`:''}`);
+ // 입력창은 다시 만들지 않는다(한글 조합·커서·포커스 유지). 값이 실제로 달라졌을 때만 맞춘다.
+ const box=$('#message-input',main), draft=drafts.get(selected)||'';
+ if(box.value!==draft) box.value=draft;
+ box.placeholder=group?'편하게 한마디 남겨봐.':`${c.displayName}에게 메시지 보내기`;
+ $('.send-button',main).disabled=Boolean(pending)||!draft.trim();
+ patch($('.composer-caption',main),`AI 친구들과 나누는 가상의 이야기${state.mode==='demo'?' · 지금은 미리 준비한 데모 답장':''}`);
+ if(rebuilt) {
+   const marker=unreadBoundary && $('.unread-divider',main);
+   if(marker) scroll.scrollTop=Math.max(0,marker.offsetTop-scroll.offsetTop-12); else scroll.scrollTop=scroll.scrollHeight;
+   pinned=nearBottom(scroll); followUntil=0;
+ } else if(bottom || wasBottom && (added.length || tailChanged)) toBottom(scroll,arrived.length>0 || bottom);
+ updateJump();
+ syncTyping();
+}
+// 입력 중 표시. 서버가 알려 준 구간(인물·시작·도착 시각)에만 켠다. 이 구간은 실제 키 입력이 아니라
+// 도착 일정에서 추정한 연출이고, 아직 도착하지 않은 대사 내용은 브라우저에 없다.
+// 대화 목록을 다시 그리지 않고 이 요소 하나만 바꾼다. 영역은 미리 비워 둬 목록·입력창을 밀지 않는다.
+function syncTyping() {
+ clearTimeout(typingTimer);
+ const el=$('.typing-indicator'), t=serverNow();
+ // 도착 시각이 지나도 새 상태를 받기 전까지 잠깐(통신 지연) 유지하고, 메시지가 오면 상태에서 빠져 바로 꺼진다.
+ const mine=state && selected && pending?.threadId!==selected ? (state.typing || []).find(x=>x.threadId===selected && x.until+1500>t && person(x.sender)) : null;
+ const active=mine && mine.from<=t ? mine : null;
+ if(mine) typingTimer=setTimeout(syncTyping,Math.max(50,(active?mine.until+1500:mine.from)-t+15));
+ if(!el) return;
+ const key=active?active.sender:'';
+ if((el.dataset.sender || '')===key) return;
+ el.dataset.sender=key; el.classList.toggle('on',Boolean(active));
+ const status=$('.typing-status');
+ if(!active) { if(status) status.textContent=''; return; } // 글자는 남겨 둬 사라지는 동안 모양이 변하지 않게 한다.
+ const group=selected==='group';
+ el.classList.toggle('dm',!group);
+ $('.typing-who',el).textContent=group?`${name(active.sender)} 입력 중`:'입력 중';
+ // 화면 읽기 프로그램에는 같은 사람을 15초 안에 거듭 알리지 않는다.
+ if(status && (typingSaid.sender!==active.sender || Date.now()-typingSaid.at>15000)) { status.textContent=`${name(active.sender)} 입력 중`; typingSaid.sender=active.sender; typingSaid.at=Date.now(); }
 }
 function listPane() {
  const header=`<header class="brand-header"><div><div class="wordmark">sheshe<span>.</span></div><p class="brand-caption">우리끼리 쉬쉬하는 사이</p></div><button class="self-button" data-action="edit-profile" aria-label="내 프로필 편집">${avatar('user')}</button></header>`;
@@ -74,17 +166,13 @@ function welcome() { return `<div class="conversation-empty"><p class="conversat
 function rich(text) { return String(text).split(/(https:\/\/[^\s<>"']+)/g).map(part=>{ if(!part.startsWith('https://')) return esc(part).replace(/\n/g,'<br>'); try { const u=new URL(part); return `<a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">${esc(u.hostname)} 링크</a>`; } catch { return esc(part); } }).join(''); }
 function messageHTML(m) { const self=m.sender==='user'; const quote=m.reply_to?state.messages.find(x=>x.id===m.reply_to):null; return `<article class="message ${self?'self':''}" data-message="${esc(m.id)}">${!self?`<button class="avatar-button" data-action="profile" data-id="${m.sender}" aria-label="${esc(name(m.sender))} 프로필">${avatar(m.sender)}</button>`:''}<div class="message-content">${!self?`<button class="message-name" data-action="profile" data-id="${m.sender}">${esc(name(m.sender))}</button>`:''}<div class="bubble-wrap"><div class="bubble" data-message-bubble="${esc(m.id)}">${quote?`<div class="quote"><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text.slice(0,80))}</span></div>`:''}${m.kind==='music'?musicCard():rich(m.text)}</div><time class="message-time">${m.display_time || ''}</time>${!m.optimistic?`<button class="message-action" data-action="reply" data-id="${esc(m.id)}" aria-label="답장">${icon('reply',15)}</button>`:''}</div></div></article>`; }
 function musicCard() { return `오늘의 노동요!!<a class="music-card" href="https://www.youtube.com/results?search_query=work+chill+playlist" target="_blank" rel="noopener noreferrer" aria-label="유튜브에서 노동요 플레이리스트 찾기"><div class="music-art"><div class="vinyl"></div><div class="music-lettering">work a little.<br>groove a lot.</div><span class="music-play">▶</span></div><div class="music-info"><strong>일할 때 듣기 좋은 플레이리스트</strong><small>YouTube에서 찾아보기</small></div></a>`; }
-function conversation() {
- const group=selected==='group', c=person(selected); const msgs=state.messages.filter(m=>m.thread_id===selected); const quote=state.messages.find(m=>m.id===replyTo);
- const pendingHere=pending?.threadId===selected;
- const header=`<header class="chat-header">${ib('back','back','대화 목록으로','class="back-button icon-button"')}<button class="header-person" data-action="${group?'members':'profile'}" data-id="${group?'':selected}">${group?groupAvatar('small'):avatar(selected)}<div><h1 class="chat-header-title">${group?'쉬쉬하는 사이':esc(c.displayName)}</h1><div class="chat-header-meta">${group?`<span class="header-presence-dot"></span>${state.scene.cast.length}명이 잠깐 수다 중`:`${esc(c.presence)}`}</div></div></button><div class="chat-header-actions">${group?`<button class="members-button" data-action="members">${icon('friends',16)} 11</button>`:''}${ib('more','chat-menu','대화 메뉴')}</div></header>`;
- return header+`<div class="message-scroll" role="log" aria-label="대화 내용" aria-live="polite"><div class="day-divider"><span>함께한 ${state.scene.day}일째</span></div>${group?`<div class="system-note">${esc(state.profile.nickname)}님이 들어왔어요.</div>`:!msgs.length?`<div class="dm-empty">${avatar(selected)}<h2>${esc(c.displayName)}에게 먼저 인사해봐.</h2><p>${esc(c.status)}<br>어떤 이야기부터 나눠볼까?</p><div class="suggestions"><button class="suggestion" data-action="suggest" data-text="안녕! 지금 뭐 하고 있어?">지금 뭐 하고 있어?</button><button class="suggestion" data-action="suggest" data-text="오늘 하루는 어땠어?">오늘 하루는 어땠어?</button></div></div>`:''}${msgs.map(m=>(m.id===unreadBoundary?'<div class="unread-divider" role="separator" aria-label="여기까지 읽은 메시지"><span>여기까지 읽은 메시지</span></div>':'')+messageHTML(m)).join('')}${pendingHere&&!msgs.some(m=>m.id===pending.persistedId)?messageHTML({...pending,id:'optimistic',thread_id:selected,sender:'user',display_time:'',reply_to:pending.replyTo,optimistic:true}):''}${pendingHere?`<div class="message"><span class="avatar avatar-fallback">·</span><div class="typing-bubble" aria-label="답장을 쓰는 중"><i></i><i></i><i></i></div></div>`:''}${failed?.threadId===selected?`<div class="send-error"><span>${esc(failed.error)}</span><button data-action="retry">다시 시도</button><button data-action="dismiss-error" aria-label="오류 닫기">${icon('close',15)}</button></div>`:''}</div><button class="jump-latest" data-action="latest" hidden>새 메시지 보기 ↓</button><div class="composer-area">${quote?`<div class="reply-preview"><div><strong>${esc(name(quote.sender))}에게 답장</strong><span>${esc(quote.text)}</span></div>${ib('close','cancel-reply','답장 취소')}</div>`:''}${emojiOpen?`<div class="emoji-picker">${['☺️','🤍','ㅋㅋ','🥹','🫶','😴','👀','🎧','☕','🙃','✨','ㅠㅠ'].map(e=>`<button data-action="emoji" data-text="${e}" aria-label="${e}">${e}</button>`).join('')}</div>`:''}${mediaOpen?`<div class="media-menu"><button data-action="members">${icon('friends',18)}친구 프로필 보기</button><button data-action="emojis">${icon('smile',18)}이모지 보내기</button></div>`:''}<form id="composer" class="composer"><div class="composer-tools">${ib('plus','media','더 보기')}${ib('smile','emojis','이모지','class="icon-button emoji-tool"')}</div><div class="composer-input"><textarea id="message-input" data-thread="${selected}" rows="1" maxlength="1000" aria-label="메시지" placeholder="${group?'편하게 한마디 남겨봐.':`${esc(c.displayName)}에게 메시지 보내기`}">${esc(drafts.get(selected)||'')}</textarea><button class="send-button" type="submit" aria-label="메시지 보내기" ${pending||!(drafts.get(selected)||'').trim()?'disabled':''}>${icon('send',19)}</button></div></form><p class="composer-caption">AI 친구들과 나누는 가상의 이야기${state.mode==='demo'?' · 지금은 미리 준비한 데모 답장':''}</p></div>`;
-}
 function myPage() { return `<div class="list-heading"><h1>내 프로필</h1></div><div class="profile-page"><div class="my-card"><button class="my-photos-button" data-action="profile" data-id="user" aria-label="내 프로필 사진 보기">${avatar('user')}</button><h2>${esc(state.profile.nickname)}</h2><p>${esc(state.profile.status || '상태 메시지를 남겨봐.')}</p><button class="secondary-button" data-action="edit-profile">프로필 편집</button></div><div class="settings-list"><button class="setting-row" data-action="feedback">${icon('heart')}<span>써보니 어땠어?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="about">${icon('info')}<span>쉬쉬는 어떤 곳이야?</span>${icon('chevron',16)}</button><button class="setting-row" data-action="reset">${icon('reset')}<span>처음부터 다시 만나기</span>${icon('chevron',16)}</button></div><div class="mode-note">${state.mode==='demo'?'지금은 데모로 만나는 중이야.<br>준비된 답장으로 단톡과 개인톡의 흐름을 체험할 수 있어.':'AI 친구들이 네 말에 맞춰 답장하고 있어.<br>캐릭터마다 취향과 대화 속도가 달라.'}</div><p class="settings-note">같은 브라우저에서는 이야기가 이어져.<br>이 체험은 가상의 성인 캐릭터들과 함께해.<br>개인정보나 민감한 이야기는 적지 않아도 돼.</p></div>`; }
 function updateJump() {
  const button=$('.jump-latest');if(!button)return;
- const hasNew=state.threads.find(t=>t.id===selected)?.unread>0;
- button.hidden=nearBottom($('.message-scroll')) || !hasNew;
+ const unread=state.threads.find(t=>t.id===selected)?.unread || 0;
+ const label=`새 메시지 ${unread>99?'99+':unread}개 ↓`;
+ if(unread && button.textContent!==label) button.textContent=label;
+ button.hidden=nearBottom($('.message-scroll')) || !unread;
 }
 function openChat(id) { modal=null;renderModal();tab='chats';if(selected===id)return;location.hash=`/chat/${id}`; }
 async function markRead() {
@@ -103,7 +191,7 @@ async function markRead() {
    if(ack && live) {
      live.readSeq=Math.max(live.readSeq || 0,ack.readSeq || throughSeq);
      live.unread=state.messages.filter(m=>m.thread_id===id && m.sender!=='user' && m.seq>live.readSeq).length;
-     render();
+     stateEpoch++;render();
    }
  }catch{}finally{readRequests.delete(id);}
 }
@@ -119,8 +207,9 @@ async function send(payload) {
  const threadId=payload?.threadId || selected, text=payload?.text || $('#message-input')?.value.trim(); if(!text)return;
  const requestId=payload?.requestId || ('turn_'+(globalThis.crypto?.randomUUID?.() || Date.now()+'_'+Math.random().toString(36).slice(2))).replaceAll('-','_');
  pending={threadId,text,requestId,replyTo:payload?.replyTo || replyTo,persistedId:payload?.persistedId};failed=null;drafts.set(threadId,'');if($('#message-input'))$('#message-input').value='';replyTo=null;emojiOpen=mediaOpen=false;render({bottom:true});
+ for(const el of document.querySelectorAll('.message-tail > .message')) settle(el);
  const outgoing={...pending};
- try { const next=await api('message',outgoing);const bottom=selected===threadId && nearBottom($('.message-scroll'));accept(next); pending=null;render({bottom}); if(selected===threadId)await markRead(); }
+ try { const next=await api('message',outgoing);accept(next); pending=null;render(); if(selected===threadId)await markRead(); }
  catch(e) { pending=null;failed={...outgoing,error:e.message}; try{accept(await api('state'),{notify:false});failed.persistedId=state.messages.filter(m=>m.thread_id===threadId&&m.sender==='user'&&m.text===text).at(-1)?.id;}catch{} render({bottom:true}); }
 }
 function openModal(type,id,index=0) { modal={type,id,index};modalError='';uploadPhotos=type==='edit-profile'?profilePhotos(state.profile):null;renderModal(); }
@@ -134,9 +223,39 @@ function galleryThumbs(id,photos,index) {
 function galleryControls(photos,index) {
  return photos.length>1?`<button type="button" class="photo-nav photo-prev" data-action="photo-prev" aria-label="이전 사진">${icon('back',24)}</button><button type="button" class="photo-nav photo-next" data-action="photo-next" aria-label="다음 사진">${icon('chevron',24)}</button><span class="photo-counter" aria-live="polite">${index+1} / ${photos.length}</span>`:'';
 }
+// 사진 넘김: 모달을 다시 그리지 않고 사진 층만 바꾼다. 버튼·스와이프·방향키·썸네일이 모두 이 경로를 쓴다.
+let photoToken=0;
+const photoAlt=(id,index)=>`${id==='user'?(state.profile.nickname || '내 프로필'):name(id)} 프로필 사진 ${index+1}`;
+function warmPhotos(photos,index) { if(photos.length<2)return; for(const i of [index+1,index-1]) { const img=new Image(); img.decoding='async'; img.src=photos[photoIndex(i,photos.length)]; } }
+function showPhoto(index, direction) {
+ const stage=modalRoot.querySelector('.photo-stage'), photos=galleryPhotos(modal.id);
+ modal.index=index=photoIndex(index,photos.length);
+ if(!stage) { renderModal(); return; }
+ // 번호와 썸네일은 조작 즉시 맞추고, 사진은 받아 온 뒤에 바꾼다. 그동안은 이전 사진이 그대로 보인다.
+ const counter=modalRoot.querySelector('.photo-counter'); if(counter) counter.textContent=`${index+1} / ${photos.length}`;
+ for(const thumb of modalRoot.querySelectorAll('[data-action="photo-select"]')) thumb.setAttribute('aria-pressed',String(Number(thumb.dataset.index)===index));
+ const token=++photoToken, owner=modal, img=new Image();
+ img.className='photo-layer'; img.alt=photoAlt(modal.id,index); img.draggable=false; img.decoding='async'; img.src=photos[index];
+ const swap=()=>{
+   // 빠르게 여러 번 넘기면 마지막 요청만 화면에 반영한다.
+   if(token!==photoToken || modal!==owner || !stage.isConnected) return;
+   if(calm()) { stage.replaceChildren(img); }
+   else {
+     for(const old of stage.querySelectorAll('.photo-layer')) {
+       if(old.classList.contains('leaving')) { old.remove(); continue; }
+       old.classList.remove('from-next','from-prev'); old.classList.add('leaving',direction<0?'to-next':'to-prev');
+       const drop=()=>old.remove(); old.addEventListener('animationend',drop,{once:true}); setTimeout(drop,400);
+     }
+     img.classList.add(direction<0?'from-prev':'from-next'); stage.append(img);
+   }
+   warmPhotos(photos,index);
+ };
+ (img.decode ? img.decode() : Promise.resolve()).then(swap,swap);
+}
 function movePhoto(delta) {
  if(!modal || !['profile','photo'].includes(modal.type))return;
- const focus=document.activeElement?.dataset.action;modal.index=photoIndex(modal.index+delta,galleryPhotos(modal.id).length);renderModal();if(['photo-prev','photo-next'].includes(focus))modalRoot.querySelector(`[data-action="${focus}"]`)?.focus({preventScroll:true});
+ const count=galleryPhotos(modal.id).length; if(count<2)return;
+ showPhoto(modal.index+delta,delta<0?-1:1);
 }
 function photoEditor() {
  const photos=uploadPhotos || [];
@@ -160,18 +279,19 @@ async function preparePhoto(file) {
  }finally{URL.revokeObjectURL(url);}
 }
 function renderModal() {
+ photoToken++; // 모달을 닫거나 다시 그리면 진행 중이던 사진 전환은 버린다.
  app.inert=Boolean(modal);
  if(!modal){modalRoot.innerHTML='';return;}
  const {type,id}=modal;const err=modalError?`<div class="modal-error" role="alert">${esc(modalError)}</div>`:'';
  if(type==='profile') {
  const own=id==='user',c=own?state.profile:person(id);if(!c){closeModal();return;}
  const label=own?(c.nickname || '내 프로필'):c.displayName,photos=galleryPhotos(id),index=photoIndex(modal.index,photos.length);modal.index=index;
- modalRoot.innerHTML=`<div class="modal-backdrop"><section class="modal profile-modal" role="dialog" aria-modal="true" aria-label="${esc(label)} 프로필"><div class="profile-hero" data-photo-gallery>${photos.length?`<img src="${esc(photos[index])}" alt="${esc(label)} 프로필 사진 ${index+1}" data-action="photo" data-id="${id}">`:`<div class="profile-photo-empty">${avatar(id,'',false)}</div>`}<button class="modal-close" data-action="close-modal" aria-label="닫기">${icon('close',19)}</button>${photos.length?`<button class="photo-expand" data-action="photo" data-id="${id}" aria-label="사진 크게 보기">${icon('expand',17)}</button>`:''}${galleryControls(photos,index)}</div>${galleryThumbs(id,photos,index)}<div class="profile-details"><h2>${esc(label)}</h2>${!own?`<p class="job">${c.age}세 · ${esc(c.job)}</p>`:''}${c.status?`<p class="profile-message">${esc(c.status)}</p>`:''}${c.bio?`<p class="profile-bio">${esc(c.bio)}</p>`:''}${own?`<button class="primary-button" data-action="edit-profile">프로필 편집</button>`:`<button class="profile-edit-name" data-action="alias" data-id="${id}">${icon('edit',12)} 나에게 보이는 이름 바꾸기</button><button class="primary-button" data-action="start-dm" data-id="${id}">${icon('chat',17)} 1:1 대화하기</button>`}</div></section></div>`;return;
+ modalRoot.innerHTML=`<div class="modal-backdrop"><section class="modal profile-modal" role="dialog" aria-modal="true" aria-label="${esc(label)} 프로필"><div class="profile-hero" data-photo-gallery>${photos.length?`<div class="photo-stage" data-action="photo" data-id="${id}"><img class="photo-layer" src="${esc(photos[index])}" alt="${esc(photoAlt(id,index))}" draggable="false"></div>`:`<div class="profile-photo-empty">${avatar(id,'',false)}</div>`}<button class="modal-close" data-action="close-modal" aria-label="닫기">${icon('close',19)}</button>${photos.length?`<button class="photo-expand" data-action="photo" data-id="${id}" aria-label="사진 크게 보기">${icon('expand',17)}</button>`:''}${galleryControls(photos,index)}</div>${galleryThumbs(id,photos,index)}<div class="profile-details"><h2>${esc(label)}</h2>${!own?`<p class="job">${c.age}세 · ${esc(c.job)}</p>`:''}${c.status?`<p class="profile-message">${esc(c.status)}</p>`:''}${c.bio?`<p class="profile-bio">${esc(c.bio)}</p>`:''}${own?`<button class="primary-button" data-action="edit-profile">프로필 편집</button>`:`<button class="profile-edit-name" data-action="alias" data-id="${id}">${icon('edit',12)} 나에게 보이는 이름 바꾸기</button><button class="primary-button" data-action="start-dm" data-id="${id}">${icon('chat',17)} 1:1 대화하기</button>`}</div></section></div>`;warmPhotos(photos,index);return;
  }
  if(type==='photo'){
  const photos=galleryPhotos(id),index=photoIndex(modal.index,photos.length);modal.index=index;
  if(!photos.length){openModal('profile',id);return;}
- modalRoot.innerHTML=`<div class="full-photo" data-photo-gallery role="dialog" aria-modal="true" aria-label="${esc(name(id))} 프로필 사진 확대"><img src="${esc(photos[index])}" alt="${esc(name(id))} 프로필 사진 ${index+1}"><button class="modal-close" data-action="photo-back" data-id="${id}" aria-label="사진 닫기">${icon('close',23)}</button>${galleryControls(photos,index)}${galleryThumbs(id,photos,index)}</div>`;return;
+ modalRoot.innerHTML=`<div class="full-photo" data-photo-gallery role="dialog" aria-modal="true" aria-label="${esc(name(id))} 프로필 사진 확대"><div class="photo-stage"><img class="photo-layer" src="${esc(photos[index])}" alt="${esc(photoAlt(id,index))}" draggable="false"></div><button class="modal-close" data-action="photo-back" data-id="${id}" aria-label="사진 닫기">${icon('close',23)}</button>${galleryControls(photos,index)}${galleryThumbs(id,photos,index)}</div>`;warmPhotos(photos,index);return;
  }
  if(type==='members') modalRoot.innerHTML=modalFrame('함께 있는 친구들',`<p>각자의 일상을 살다가, 잠깐씩 만나.</p><div class="members-grid">${state.characters.map(c=>`<button class="member-item" data-action="profile" data-id="${c.id}">${avatar(c.id)}<strong>${esc(c.displayName)}</strong><small>${c.age}세 · ${c.active?'이야기 중':'자리 비움'}</small></button>`).join('')}<button class="member-item" data-action="edit-profile">${avatar('user')}<strong>${esc(state.profile.nickname)} <small>나</small></strong><small>반가워!</small></button></div>`);
  else if(type==='onboarding'||type==='edit-profile') {
@@ -191,7 +311,7 @@ async function action(event) {
  const el=event.target.closest('[data-action]');if(!el)return;const a=el.dataset.action,id=el.dataset.id;
  if(a==='tab'){tab=id;selected=null;location.hash='';render();}
  else if(a==='chat')openChat(id);
- else if(a==='latest'){const scroll=$('.message-scroll');if(scroll)scroll.scrollTop=scroll.scrollHeight;markRead();updateJump();}
+ else if(a==='latest'){const scroll=$('.message-scroll');if(scroll)toBottom(scroll,true);markRead();updateJump();}
  else if(a==='back'){selected=null;location.hash='';render();}
  else if(a==='search'){showSearch=!showSearch;render();}
  else if(a==='clear-search'){showSearch=false;search='';render();}
@@ -199,7 +319,7 @@ async function action(event) {
  else if(a==='photo-back')openModal('profile',id,modal?.index || 0);
  else if(a==='photo-prev')movePhoto(-1);
  else if(a==='photo-next')movePhoto(1);
- else if(a==='photo-select'){modal.index=photoIndex(el.dataset.index,galleryPhotos(modal.id).length);renderModal();}
+ else if(a==='photo-select'){const to=photoIndex(el.dataset.index,galleryPhotos(modal.id).length);if(to!==modal.index)showPhoto(to,to<modal.index?-1:1);}
  else if(a==='photo-cover'&&!photoUploadBusy){const i=Number(el.dataset.index);if(uploadPhotos?.[i]){uploadPhotos.unshift(...uploadPhotos.splice(i,1));updatePhotoEditor();}}
  else if(a==='photo-remove'&&!photoUploadBusy){uploadPhotos?.splice(Number(el.dataset.index),1);updatePhotoEditor();}
  else if(a==='start-dm')await startDM(id);
@@ -223,7 +343,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if(e.ta
 document.addEventListener('submit',async e=>{
  e.preventDefault();if(e.target.id==='composer'){send();return;}const data=Object.fromEntries(new FormData(e.target));const button=e.target.querySelector('button[type=submit],button.primary-button');if(button)button.disabled=true;
  try{
- if(e.target.id==='profile-form'){if(photoUploadBusy)return;if(modal.type==='onboarding'&&data.adult!=='on')throw new Error('성인 참여 확인을 체크해줘.');accept(await api('profile',{nickname:data.nickname,age:data.age,status:data.status ?? state.profile.status,...(uploadPhotos===null?{}:{photos:uploadPhotos})}),{notify:false});modal=null;renderModal();render();toast('반가워, '+state.profile.nickname+'!');}
+ if(e.target.id==='profile-form'){if(photoUploadBusy)return;if(modal.type==='onboarding'&&data.adult!=='on')throw new Error('성인 참여 확인을 체크해줘.');accept(await api('profile',{nickname:data.nickname,age:data.age,status:data.status ?? state.profile.status,...(uploadPhotos===null?{}:{photos:uploadPhotos})}),{notify:false});const joined=modal.type==='onboarding';modal=null;renderModal();render();toast(joined?'반가워, '+state.profile.nickname+'!':'프로필을 저장했어.');}
  else if(e.target.id==='alias-form'){const id=modal.id;accept(await api('alias',{characterId:id,alias:data.alias}),{notify:false});openModal('profile',id);render();}
  else if(e.target.id==='feedback-form'){await api('feedback',data);openModal('feedback-done');}
  }catch(error){modalError=error.message;renderModal();}
@@ -241,33 +361,44 @@ let photoGesture=null;
 document.addEventListener('pointerdown',e=>{if(e.target.closest('[data-photo-gallery]')&&!e.target.closest('button'))photoGesture={x:e.clientX,y:e.clientY,pointer:e.pointerId};});
 document.addEventListener('pointercancel',()=>photoGesture=null);
 document.addEventListener('pointerup',e=>{if(!photoGesture||e.pointerId!==photoGesture.pointer)return;const dx=e.clientX-photoGesture.x,dy=e.clientY-photoGesture.y;photoGesture=null;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.2){swipeMutedUntil=Date.now()+350;movePhoto(dx<0?1:-1);}});
-document.addEventListener('keydown',e=>{if(modal&&['profile','photo'].includes(modal.type)&&!e.target.matches('input,textarea,select')&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();movePhoto(e.key==='ArrowLeft'?-1:1);}});
+document.addEventListener('keydown',e=>{if(modal&&['profile','photo'].includes(modal.type)&&!e.target.matches?.('input,textarea,select')&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();movePhoto(e.key==='ArrowLeft'?-1:1);}});
 
 let longPress;document.addEventListener('pointerdown',e=>{const bubble=e.target.closest('[data-message-bubble]');if(!bubble||e.target.closest('a'))return;longPress=setTimeout(()=>openModal('message-menu',bubble.dataset.messageBubble),550);});for(const type of ['pointerup','pointercancel','pointermove'])document.addEventListener(type,()=>clearTimeout(longPress));
 document.addEventListener('contextmenu',e=>{const bubble=e.target.closest('[data-message-bubble]');if(bubble){e.preventDefault();openModal('message-menu',bubble.dataset.messageBubble);}});
 window.addEventListener('hashchange',route);
-async function boot(){try{state=await api('state');route();if(!state.profile.onboarded)openModal('onboarding');}catch(e){app.innerHTML=`<div class="load-error"><div class="wordmark">sheshe<span>.</span></div><p>잠깐 연결이 끊겼어.<br>${esc(e.message)}</p><button class="primary-button" id="reload">다시 들어가기</button></div>`;$('#reload').onclick=boot;}}
+// 저장된 대화를 먼저 받아 온 뒤에만 화면을 그리고 주기 조회를 시작한다.
+let booting=false;
+async function boot(){
+ if(booting)return;booting=true;
+ try{accept(await api('state'),{notify:false});route();if(!state.profile.onboarded)openModal('onboarding');}
+ catch(e){app.innerHTML=`<div class="load-error"><div class="wordmark">sheshe<span>.</span></div><p>잠깐 연결이 끊겼어.<br>${esc(e.message)}</p><button class="primary-button" id="reload">다시 들어가기</button></div>`;$('#reload').onclick=boot;}
+ finally{booting=false;}
+}
 let polling=false;
 async function refreshState(){
- if(!state||pending||document.hidden||polling){scheduleRefresh();return;}
+ if(!state)return;
+ if(pending||document.hidden||polling){scheduleRefresh();return;}
  polling=true;
  try{
+   const epoch=stateEpoch;
    const next=await api('state');
+   // 기다리는 사이 전송·읽음 처리로 화면이 더 새로워졌다면 이 응답은 과거다. 덮어쓰지 않고 다음 조회에 맡긴다.
+   if(epoch!==stateEpoch||pending)return;
    const changed=next.messages.at(-1)?.seq!==state.messages.at(-1)?.seq || JSON.stringify(next.threads)!==JSON.stringify(state.threads);
-   const bottom=nearBottom($('.message-scroll'));
    if(changed){
-     if(selected && !bottom && !unreadBoundary) unreadBoundary=firstUnread(next.messages,next.threads.find(t=>t.id===selected))?.id || null;
-     accept(next);render({bottom});if(selected)markRead();
-   }else state.pendingReplies=next.pendingReplies;
+     if(selected && !(pinned || nearBottom($('.message-scroll'))) && !unreadBoundary) unreadBoundary=firstUnread(next.messages,next.threads.find(t=>t.id===selected))?.id || null;
+     accept(next);render();if(selected)markRead();
+   }else{state.pendingReplies=next.pendingReplies;state.typing=next.typing;if(Number.isFinite(next.now)){state.now=next.now;clockSkew=next.now-Date.now();}syncTyping();}
  }catch{}finally{polling=false;scheduleRefresh();}
 }
 // 다음 도착 시각에 맞춰 확인해 짧은 연속 메시지도 차례로 보여준다.
 function scheduleRefresh(){
  clearTimeout(refreshTimer);
+ if(!state)return;
  const due=Math.min(...(state?.pendingReplies || []).map(m=>m.deliverAt));
- const delay=document.hidden || !Number.isFinite(due) ? 6000 : Math.max(120,Math.min(6000,due-Date.now()+60));
+ const delay=document.hidden || !Number.isFinite(due) ? 6000 : Math.max(120,Math.min(6000,due-serverNow()+60));
  refreshTimer=setTimeout(refreshState,delay);
 }
-scheduleRefresh();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshState();markRead();}});
+window.visualViewport?.addEventListener('resize',()=>{const scroll=$('.message-scroll');if(scroll && pinned)scroll.scrollTop=scroll.scrollHeight;});
 boot();

@@ -7,9 +7,19 @@ const KEY = meta('sheshe-supabase-key');
 const STORE = `sheshe:auth:${URL_BASE}`;
 const offline = '연결을 확인해줘.';
 
-let session = null;
-try { session = JSON.parse(localStorage.getItem(STORE)); } catch { /* 새로 로그인한다. */ }
-if (!session?.access_token || !session?.refresh_token) session = null;
+const fresh = s => Boolean(s) && s.expires_at - 60 > Date.now() / 1000;
+function stored() {
+  try { const s = JSON.parse(localStorage.getItem(STORE)); return s?.access_token && s?.refresh_token ? s : null; }
+  catch { return null; /* 새로 로그인한다. */ }
+}
+let session = stored();
+// 다른 탭이 먼저 로그인하거나 토큰을 갱신했으면 그 값을 따른다.
+// 메모리에 남은 옛 토큰으로 갱신하다 거절당해 새 익명 사용자(=빈 대화)로 바뀌는 일을 막는다.
+function adopt() {
+  const other = stored();
+  if (!other || other.refresh_token === session?.refresh_token) return false;
+  session = other; return true;
+}
 
 function keep(data) {
   if (!data?.access_token || !data?.refresh_token) throw new Error(offline);
@@ -28,17 +38,31 @@ async function signIn() {
   if (!r.ok) throw new Error(offline);
   return keep(r.data);
 }
+const revoked = r => r.status === 400 || r.status === 401 || r.status === 403;
 async function refresh() {
-  const r = await auth('token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+  let r = await auth('token?grant_type=refresh_token', { refresh_token: session.refresh_token });
   if (r.ok) return keep(r.data);
+  if (revoked(r) && adopt()) {
+    // 이 탭이 쓰던 토큰은 다른 탭이 이미 교체했다. 저장된 새 토큰으로 같은 사용자를 이어간다.
+    if (fresh(session)) return session.access_token;
+    r = await auth('token?grant_type=refresh_token', { refresh_token: session.refresh_token });
+    if (r.ok) return keep(r.data);
+  }
   // 토큰이 폐기된 경우에만 새 익명 사용자로 시작한다. 일시적인 오류면 기존 대화를 지키기 위해 그대로 둔다.
-  if (r.status === 400 || r.status === 401 || r.status === 403) { session = null; return signIn(); }
+  if (revoked(r)) { session = null; return signIn(); }
   throw new Error(offline);
 }
+// 로그인·갱신은 탭 사이에서 한 번에 하나만 실행하고, 차례가 오면 다른 탭의 결과부터 확인한다.
+const exclusive = fn => globalThis.navigator?.locks?.request ? navigator.locks.request(`${STORE}:lock`, fn) : fn();
 let inflight = null;
 function token(force = false) {
-  if (!force && session && session.expires_at - 60 > Date.now() / 1000) return Promise.resolve(session.access_token);
-  inflight ||= (session ? refresh() : signIn()).finally(() => { inflight = null; });
+  if (!force && fresh(session)) return Promise.resolve(session.access_token);
+  inflight ||= exclusive(async () => {
+    const rejected = force ? session?.access_token : null;
+    adopt();
+    if (fresh(session) && session.access_token !== rejected) return session.access_token;
+    return session ? refresh() : signIn();
+  }).finally(() => { inflight = null; });
   return inflight;
 }
 

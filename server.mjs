@@ -7,10 +7,11 @@ import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
 import { profilePhotoUpdate } from './public/photo-gallery.js';
-import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery, replyRhythms } from "./public/core.js";
+import { profiles, scenes, detectSignals, weights, chooseCast as coreChooseCast, demoResponder, defaultProfile, normalizeProfile, planDelivery, replyRhythms, contactReason } from "./public/core.js";
 import { AppError, parse, createOpenAIResponder, validateTurn } from "./supabase/functions/_shared/ai.js";
 
-import { renderStoryText, createStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel } from './public/story.js';
+import { renderStoryText, ensureStory, advanceStory, interruptStory, storyView, storyContext, attentionLevel, storyTyping } from './public/story.js';
+import { scheduledTyping, QUIET } from './public/pacing.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = resolve(ROOT, 'public');
@@ -39,6 +40,9 @@ export function createStore(path = ':memory:', { legacySeed = false } = {}) {
     CREATE TABLE IF NOT EXISTS usage(session_id TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id,day));
     CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, session_id TEXT NOT NULL, favorite TEXT, note TEXT NOT NULL, created_at INTEGER NOT NULL);`);
   if (!db.prepare('PRAGMA table_info(sessions)').all().some(c => c.name === 'story')) db.exec("ALTER TABLE sessions ADD COLUMN story TEXT");
+  // 입력 시작 시각과 도착 뒤의 여백. 기존 예약분은 비어 있어도 그대로 도착한다.
+  const outboxColumns = db.prepare('PRAGMA table_info(outbox)').all().map(c => c.name);
+  for (const column of ['typing_at', 'quiet_ms']) if (!outboxColumns.includes(column)) db.exec(`ALTER TABLE outbox ADD COLUMN ${column} INTEGER`);
   const sql = (query, ...args) => db.prepare(query).run(...args);
   const get = (query, ...args) => db.prepare(query).get(...args);
   const all = (query, ...args) => db.prepare(query).all(...args);
@@ -76,10 +80,11 @@ export function buildModelContext({ store, sessionId, threadId, cast, text, repl
     player: { nickname: state.profile.nickname, age: state.profile.age },
     channel: isPrivate ? '개인톡' : '단톡',
     initiating,
+    contact_reason: initiating ? contactReason(cast[0], parse(store.get('SELECT evidence FROM relations WHERE session_id=? AND character_id=?', sessionId, cast[0])?.evidence, [])) : null,
     characters: cast.map(id => isPrivate ? {
       id, ...characters[id].public_card, messaging: replyRhythms[id], private: characters[id].own_private_card,
       shared_memories: parse(store.get('SELECT evidence FROM relations WHERE session_id=? AND character_id=?', sessionId, id)?.evidence, []),
-    } : { id, ...characters[id].public_card, messaging: replyRhythms[id] }),
+    } : { id, ...characters[id].public_card, messaging: replyRhythms[id], attraction:characters[id].own_private_card?.preferences?.attracted_to, courtship_pace:characters[id].own_private_card?.preferences?.attraction_pace }),
     group_history: groupHistory.map(m => ({ ...m, text: m.text.slice(0, 450) })),
     own_private_history: ownHistory.map(m => ({ ...m, text: m.text.slice(0, 600) })),
     user_message: text,
@@ -109,14 +114,15 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
   }
   function flush(sid) {
     store.transaction(() => {
-      let deliveredGroup=false;
+      let quiet=0;
       for (const m of store.all('SELECT * FROM outbox WHERE session_id=? AND deliver_at<=? ORDER BY deliver_at,id', sid, now())) {
-        store.message(sid, m.thread_id, m.sender, m.text, { replyTo: m.reply_to });
-        if(m.thread_id==='group')deliveredGroup=true;
+        // 자리를 비운 사이 도착한 답장은 재접속 시각이 아니라 원래 도착 시각으로 남긴다.
+        store.message(sid, m.thread_id, m.sender, m.text, { replyTo: m.reply_to, at: m.deliver_at });
+        if(m.thread_id==='group')quiet=Math.max(quiet,m.quiet_ms || QUIET.afterReply);
         store.sql('DELETE FROM outbox WHERE id=?', m.id);
       }
       const story=store.session(sid).story;
-      if(deliveredGroup && story && !story.finished) {story.nextAt=Math.max(story.nextAt,now()+18000);store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(story),sid);}
+      if(quiet && story && !story.finished) {story.nextAt=Math.max(story.nextAt,now()+quiet);store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(story),sid);}
     });
   }
   function tickStory(sid) {
@@ -124,7 +130,8 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     store.transaction(() => {
       const state=store.session(sid);
       if (!state.profile.onboarded) return;
-      const current=state.story || createStory(now());
+      // 진행도가 없을 때는 저장된 단톡 이력을 먼저 확인한다. 이력이 있으면 환영을 다시 시작하지 않는다.
+      const current=ensureStory(state.story,now(),()=>store.all("SELECT sender,text,created_at FROM messages WHERE session_id=? AND thread_id='group' ORDER BY seq",sid));
       const busyUntil=store.get("SELECT MAX(deliver_at) AS n FROM outbox WHERE session_id=? AND thread_id='group'",sid)?.n || 0;
       const pending=Boolean(store.get("SELECT 1 FROM turns t JOIN messages m ON m.id=t.user_message_id WHERE t.session_id=? AND t.thread_id='group' AND t.status='pending' AND m.created_at>?",sid,now()-90000));
       const next=advanceStory(current,now(),state.profile.nickname,{busyUntil,pending});
@@ -140,14 +147,22 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     store.sql('UPDATE sessions SET story=? WHERE id=?',JSON.stringify(next.state),sid);
     return next.reply ? {messages:next.reply.map(([speaker,text])=>({speaker,text:renderStoryText(text,state.profile.nickname),reply_to:null})),target:next.attentionTarget} : null;
   }
-  function enqueue(sid, threadId, messages) {
+  function enqueue(sid, threadId, messages, { prior = '', elapsed = 0 } = {}) {
     if (!delivery) {
       for (const m of messages) store.message(sid, threadId, m.speaker, m.text, { replyTo: m.reply_to });
       return;
     }
-    for (const m of planDelivery(messages, stories ? sceneFor(store.session(sid)) : store.session(sid).scene, { now: now(), random })) {
-      store.sql('INSERT INTO outbox(id,session_id,thread_id,sender,text,reply_to,deliver_at) VALUES(?,?,?,?,?,?,?)', uuid('out'), sid, threadId, m.speaker, m.text, m.reply_to, m.deliver_at);
+    const state = store.session(sid);
+    for (const m of planDelivery(messages, stories ? sceneFor(state) : state.scene, { now: now(), random, prior, elapsed, nickname: state.profile.nickname })) {
+      store.sql('INSERT INTO outbox(id,session_id,thread_id,sender,text,reply_to,deliver_at,typing_at,quiet_ms) VALUES(?,?,?,?,?,?,?,?,?)', uuid('out'), sid, threadId, m.speaker, m.text, m.reply_to, m.deliver_at, m.typing_at, m.quiet_ms);
     }
+  }
+  // 입력 중 구간은 실시간 입력 상태가 아니라 도착 일정에서 추정한 값이다. 인물과 시각만 내보내고 대사는 보내지 않는다.
+  function typing(sid, state) {
+    const queued = store.all('SELECT thread_id AS threadId, sender, typing_at AS "from", deliver_at AS until FROM outbox WHERE session_id=? ORDER BY deliver_at,id', sid);
+    const held = queued.some(m => m.threadId === 'group') || Boolean(store.get("SELECT 1 FROM turns t JOIN messages m ON m.id=t.user_message_id WHERE t.session_id=? AND t.thread_id='group' AND t.status='pending' AND m.created_at>?", sid, now()-90000));
+    const next = stories && !held && state.profile.onboarded ? storyTyping(state.story, state.profile.nickname) : null;
+    return scheduledTyping([...queued, ...(next ? [{ threadId: 'group', ...next }] : [])]);
   }
   function snapshot(sid) {
     flush(sid);
@@ -165,6 +180,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     return { profile: state.profile, aliases: state.aliases, characters: characterIds.map(id => publicCharacter(id, state)), threads, messages,
       scene: sceneFor(state),
       pendingReplies: [...store.all('SELECT thread_id AS threadId, MIN(deliver_at) AS deliverAt FROM outbox WHERE session_id=? GROUP BY thread_id', sid), ...(stories && state.story && !state.story.finished ? [{threadId:'group',deliverAt:state.story.nextAt}] : [])],
+      typing: typing(sid, state), now: now(),
       mode: isDemo ? 'demo' : 'live', remaining: Math.max(0, perSession - (usage?.calls || 0)),
     };
   }
@@ -192,7 +208,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
         const previous = parse(r.evidence, []).filter(e => e.traits?.includes('direct_interest')).length;
         if (previous >= 1) points = -4;
       }
-      const evidence = [...parse(r.evidence, []), { text: text.slice(0, 180), traits: signals.map(s => s.trait) }].slice(-8);
+      const evidence = [...parse(r.evidence, []), { text: text.slice(0, 180), traits: signals.map(s => s.trait), value_evidence:signals.find(s => s.trait === `values_${id}`)?.evidence || null }].slice(-8);
       store.sql('UPDATE relations SET familiarity=familiarity+1, interest=?, evidence=? WHERE session_id=? AND character_id=?', Math.max(0, Math.min(30, r.interest + Math.max(-4, Math.min(3, points)))), JSON.stringify(evidence), sid, id);
     }
   }
@@ -218,6 +234,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
     if (!text) throw new AppError(400, '보낼 이야기를 적어줘.', 'EMPTY_MESSAGE');
     if (!requestId || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new AppError(400, '메시지를 다시 보내줘.', 'INVALID_REQUEST');
     if (threadId !== 'group' && !characters[threadId]) throw new AppError(404, '대화방을 찾지 못했어.');
+    const started = now();
     flush(sid);
     tickStory(sid);
     const prior = store.get('SELECT * FROM turns WHERE session_id=? AND request_id=?', sid, requestId);
@@ -240,7 +257,7 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
       const context = buildModelContext({ store, sessionId: sid, threadId, cast, text, replyTo: userMessage.reply_to });
       const turn = scripted ? {messages:scripted.messages, signals:detectSignals(text)} : await generate(sid, context);
       store.transaction(() => {
-        enqueue(sid, threadId, turn.messages);
+        enqueue(sid, threadId, turn.messages, { prior: text, elapsed: now() - started });
         updateRelations(sid, [...new Set(turn.messages.map(m => m.speaker))], turn.signals, text, scripted?.target);
         store.sql('UPDATE sessions SET turn_count=turn_count+1 WHERE id=?', sid);
         store.sql('UPDATE turns SET status=? WHERE session_id=? AND request_id=?', 'done', sid, requestId);
@@ -267,7 +284,8 @@ export function createApp({ databasePath, store: providedStore, responder, mode,
         if (req.method === 'POST' && req.headers.origin && req.headers.origin !== `http://${req.headers.host}` && req.headers.origin !== `https://${req.headers.host}` && req.headers.origin !== process.env.PUBLIC_ORIGIN) throw new AppError(403, '접근할 수 없는 요청이야.');
         const cookie = /(?:^|;\s*)sheshe_session=(sess_[a-f0-9]{48})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
         const state = cookie && store.session(cookie) || store.createSession();
-        if (!cookie || cookie !== state.id) res.setHeader('Set-Cookie', `sheshe_session=${state.id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${req.socket.encrypted || process.env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
+        // 같은 브라우저로 계속 들어오는 동안에는 만료를 미뤄 세션(대화)이 이어지게 한다.
+        if (!cookie || cookie !== state.id || url.pathname === '/api/state') res.setHeader('Set-Cookie', `sheshe_session=${state.id}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${req.socket.encrypted || process.env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
         const sid = state.id;
         if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, snapshot(sid));
         if (req.method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');

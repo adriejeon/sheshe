@@ -23,7 +23,7 @@ if (backend === 'supabase') {
   try { role = JSON.parse(Buffer.from(key.split('.')[1] || '', 'base64url').toString()).role || ''; } catch { /* JWT가 아닌 새 형식 키 */ }
   if (key.startsWith('sb_secret_') || role === 'service_role') throw new Error('비밀 키는 정적 사이트에 넣을 수 없어요. publishable(anon) 키를 쓰세요.');
   metas.push(`<meta name="sheshe-supabase-url" content="${esc(url)}" />`, `<meta name="sheshe-supabase-key" content="${esc(key)}" />`);
-  skip = ['local-api.js', 'core.js', 'story.js'];
+  skip = ['local-api.js', 'core.js', 'story.js', 'pacing.js'];
 }
 
 rmSync(OUT, { recursive: true, force: true });

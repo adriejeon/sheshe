@@ -4,6 +4,7 @@ import { AppError, createOpenAIResponder } from '../functions/_shared/ai.js';
 import { createHandler, parseOrigins, defaultOrigins } from '../functions/_shared/http.js';
 import { generated } from '../../scripts/sync-functions.mjs';
 import { scenes } from '../../public/core.js';
+import { createStory, STORY_VERSION } from '../../public/story.js';
 
 const t = (name, fn) => Deno.test({ name, fn, sanitizeResources: false, sanitizeOps: false });
 const status = async (promise, code) => { const error = await assertRejects(() => promise, AppError); assertEquals(error.status, code); return error; };
@@ -245,6 +246,57 @@ t('답장 대기열: 생성 시 노출하지 않고 도착할 때 순서·읽음
   }finally{await f.close();}
 });
 
+t('입력 중 표시: 예약 답장의 인물·시각만 내보내고 도착·취소 때 사라지며 대사 내용은 나가지 않음',async()=>{
+  let now=Date.now();
+  const f=await fixture({delivery:true,now:()=>now,random:()=>0.5,respond:async()=>({messages:[{speaker:'joy',text:'비밀 답장 하나',reply_to:null},{speaker:'joy',text:'비밀 답장 둘',reply_to:null}],signals:[]})});
+  try{
+    const user=await f.newUser();
+    let s=await f.engine.handle(user,'POST','message',{threadId:'joy',text:'안녕',requestId:requestId()});
+    const items=(await f.sql('select item from public.sheshe_outbox order by deliver_at,id')).map(r=>r.item);assertEquals(items.length,2);
+    assertEquals(s.typing,[{threadId:'joy',sender:'joy',from:items[0].typing_at,until:items[0].deliver_at}]);
+    assert(items[0].typing_at>now);assert(items[1].typing_at>items[0].deliver_at);assertEquals(s.now,now);
+    const pending=await f.rpc('sheshe_pending_replies',{p_user:user});
+    assertEquals(Object.keys(pending[0]).sort(),['deliverAt','sender','threadId','typingAt']);
+    assert(!JSON.stringify({pending,typing:s.typing,replies:s.pendingReplies,messages:s.messages}).includes('비밀 답장'));
+    assertEquals(s.pendingReplies,[{threadId:'joy',deliverAt:items[0].deliver_at}]);
+    // 첫 말풍선이 도착하면 다음 말풍선의 구간으로 넘어간다.
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second' where id=(select min(id) from public.sheshe_outbox)");
+    s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.at(-1).text,'비밀 답장 하나');
+    assertEquals(s.typing,[{threadId:'joy',sender:'joy',from:items[1].typing_at,until:items[1].deliver_at}]);
+    // 사용자가 다시 말하면 남은 예약과 그 표시가 취소되고 새 답장의 구간만 남는다.
+    s=await f.engine.handle(user,'POST','message',{threadId:'joy',text:'잠깐',requestId:requestId()});
+    assertEquals((await f.sql('select 1 from public.sheshe_outbox')).length,2);assertEquals(s.typing.length,1);assert(s.typing[0].from>now);
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
+    s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]);assertEquals(s.pendingReplies,[]);
+    assertEquals(s.messages.filter(m=>m.text==='비밀 답장 둘').length,1);
+    // 이전 버전이 만든 예약(typing_at 없음)은 표시 없이 그대로 도착 예정으로 남는다.
+    await f.sql(`insert into public.sheshe_outbox(user_id,thread_id,item,times,deliver_at) values($1,'joy','{"sender":"joy","text":"예전 예약"}','[]',now()+interval '1 hour')`,[user]);
+    s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]);assertEquals(s.pendingReplies.length,1);
+    await f.engine.handle(user,'POST','reset',{});s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]);
+    await assertRejects(()=>f.as('authenticated',user,`select public.sheshe_pending_replies('${user}')`),Error,'permission denied');
+  }finally{await f.close();}
+});
+
+t('입력 중 표시(단톡): 자동 대화는 다음 한 명만, 답장이 예약되면 그 인물만, 되물은 뒤에는 더 오래 쉼',async()=>{
+  let now=Date.now();
+  const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5,mode:'live',respond:async ctx=>({messages:[{speaker:ctx.characters[0].id,text:'무슨 일 있었어?',reply_to:null}],signals:[]})});
+  try{
+    const user=await f.newUser();let s=await f.engine.handle(user,'GET','state');assertEquals(s.typing,[]); // 입장 전에는 아무도 입력하지 않는다
+    s=await f.engine.handle(user,'POST','profile',{nickname:'민트',age:22});
+    assertEquals(s.typing.length,1);assertEquals(s.typing[0].sender,'joy');assertEquals(s.typing[0].until,now+1200);
+    now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,1);
+    const story=(await f.rpc('sheshe_story_status',{p_user:user})).story;
+    assertEquals(s.typing.length,1);assertEquals(s.typing[0].until,story.nextAt);assert(s.typing[0].from>=now+300);
+    s=await send(f.engine,user,'오늘 좀 힘들었어');
+    const item=(await f.sql('select item from public.sheshe_outbox'))[0].item;
+    assertEquals(s.typing,[{threadId:'group',sender:item.sender,from:item.typing_at,until:item.deliver_at}]);assertEquals(item.quiet_ms,40000);
+    await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
+    s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.at(-1).text,'무슨 일 있었어?');
+    const after=(await f.rpc('sheshe_story_status',{p_user:user})).story;assert(after.nextAt>=Date.now()+40000-2000,'되물은 뒤의 여백');
+    assertEquals(s.messages.filter(m=>m.sender!=='user').length,2); // 준비된 대사가 답장을 추월하지 않음
+  }finally{await f.close();}
+});
+
 t('추가 발언은 미도착 답장을 취소하고 초기화는 예약 답장도 비움',async()=>{
   let count=0;const seen=[];
   const f=await fixture({delivery:true,respond:async ctx=>{seen.push(ctx);return{messages:[{speaker:'joy',text:`대기 ${++count}`,reply_to:null}],signals:[]};}});
@@ -313,5 +365,82 @@ t('멀티 프로필 사진은 순서·대표·삭제를 저장하고 4장 제한
   assertEquals((await f.engine.handle(b,'GET','state')).profile.photos,[]);
   s=await f.engine.handle(a,'POST','profile',{nickname:'새 이름',photos:[]});assertEquals(s.profile.photos,[]);assertEquals(s.profile.avatar,null);
   assert(s.characters.every(c=>c.photos.length>=1&&c.photos.length<=4&&c.photos[0]===c.avatar));
+ }finally{await f.close();}
+});
+
+t('이어하기: 진행도 없는 기존 대화에는 환영을 반복하지 않고, 명시적 초기화 뒤에만 새로 환영함',async()=>{
+  let now=Date.now();const f=await fixture({stories:true,now:()=>now});
+  try{
+    const user=await f.newUser();await f.engine.handle(user,'GET','state');
+    // 자동 대화 이전 버전에서 쌓인 단톡 이력만 있고 story는 비어 있는 세션
+    for(const [sender,text] of [['momo','오늘의 노동요!!'],['user','다들 안녕'],['joy','어 새로 온 사람 있다']])
+      await f.rpc('sheshe_add_message',{p_user:user,p_thread:'group',p_sender:sender,p_text:text,p_kind:'text',p_reply_to:null,p_times:JSON.stringify(scenes.map(s=>s.time))});
+    await f.sql(`update public.sheshe_sessions set profile='{"nickname":"하늘","age":23,"onboarded":true}'::jsonb,story=null where user_id=$1`,[user]);
+    let s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,3);
+    for(let i=0;i<8;i++){
+      now=(await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt;
+      const states=await Promise.all([f.engine.handle(user,'GET','state'),f.engine.handle(user,'GET','state')]); // 두 탭의 동시 조회
+      s=states[0];assertEquals(states[1].messages.length,s.messages.length);
+    }
+    assertEquals(s.messages.length,11);assertEquals(s.messages.slice(0,3).map(m=>m.text),['오늘의 노동요!!','다들 안녕','어 새로 온 사람 있다']);
+    assert(!s.messages.some(m=>/들어왔다|나는 지민!/.test(m.text)));
+    assertEquals(new Set(s.messages.map(m=>`${m.sender}:${m.text}`)).size,s.messages.length);
+    const story=(await f.rpc('sheshe_story_status',{p_user:user})).story;assertEquals(story.memories.filter(m=>m.includes('입장')),[]);
+    // 같은 세션의 재조회는 진행도를 그대로 이어감
+    assertEquals((await f.engine.handle(user,'GET','state')).messages.length,11);
+    // 사용자가 고른 '처음부터'만 환영을 새로 시작
+    s=await f.engine.handle(user,'POST','reset',{});assertEquals(s.messages.length,0);assertEquals(s.profile.nickname,'하늘');
+    now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.map(m=>m.text),['어 하늘 들어왔다']);
+    assertEquals((await f.engine.handle(user,'GET','state')).messages.length,1);
+  }finally{await f.close();}
+});
+
+t('자리를 비운 사이 도착한 답장은 원래 도착 시각으로 한 번만 저장',async()=>{
+  let now=Date.now();const f=await fixture({stories:true,delivery:true,now:()=>now,random:()=>0.5});
+  try{
+    const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'민트',age:22});
+    await send(f.engine,user,'안녕!');
+    await f.sql(`update public.sheshe_outbox set deliver_at=deliver_at-interval '3 hours' where user_id=$1`,[user]);
+    const due=(await f.sql(`select floor(extract(epoch from deliver_at)*1000)::bigint as at from public.sheshe_outbox where user_id=$1 order by deliver_at`,[user])).map(r=>Number(r.at));
+    assertEquals(due.length,2);
+    const states=await Promise.all(Array.from({length:4},()=>f.engine.handle(user,'GET','state')));
+    for(const s of states)assertEquals(s.messages.filter(m=>m.sender!=='user').length,2);
+    assertEquals(states[0].messages.filter(m=>m.sender!=='user').map(m=>m.created_at),due);
+    assert(due.every(at=>at<Date.now()-2*3600000));
+    assertEquals((await f.sql('select 1 from public.sheshe_outbox where user_id=$1',[user])).length,0);
+  }finally{await f.close();}
+});
+
+t('가치관 접점은 해당 인물에게만 저장되고 선톡은 실제 단톡 발언을 이어받음',async()=>{
+ let contact;
+ const f=await fixture({stories:true,respond:async ctx=>{
+   if(ctx.initiating){contact=ctx;return{messages:[{speaker:'hoi',text:'아까 서로 생활을 존중한다는 말 나도 편하더라.',reply_to:null}],signals:[]};}
+   return{messages:[{speaker:'hoi',text:'응. 나도 차분하게 얘기하는 게 좋아.',reply_to:null}],signals:[{trait:'values_hoi',evidence:ctx.user_message}]};
+ }});
+ try{
+   const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});
+   const story={...createStory(Date.now()),episode:3,visibleEpisode:3,nextAt:Date.now()+999999};
+   await f.sql('update public.sheshe_sessions set story=$2::jsonb where user_id=$1',[user,JSON.stringify(story)]);
+   for(let i=0;i<2;i++)await send(f.engine,user,'지우, 나는 서로 생활을 존중하고 차분하게 얘기하는 연애가 좋아');
+   assert(contact);assert(contact.contact_reason.text.includes('서로 생활을 존중'));
+   const rows=await f.sql('select character_id,interest,evidence from public.sheshe_relations where user_id=$1',[user]);
+   assertEquals(rows.find(r=>r.character_id==='hoi').interest,6);
+   assertEquals(rows.find(r=>r.character_id==='loop').interest,0);
+   assert(rows.find(r=>r.character_id==='hoi').evidence.some(e=>e.value_evidence?.includes('차분하게')));
+ }finally{await f.close();}
+});
+
+t('업데이트 후 상태 조회보다 전송이 먼저 와도 구버전 관계 기억을 사용하지 않음',async()=>{
+ let context;
+ const f=await fixture({stories:true,respond:async ctx=>{context=ctx;return{messages:[{speaker:ctx.characters[0].id,text:'나는 좀 다르게 생각해.',reply_to:null}],signals:[]};}});
+ try{
+   const user=await f.newUser();await f.engine.handle(user,'POST','profile',{nickname:'하늘',age:23});
+   await send(f.engine,user,'내 생각을 말해볼게');
+   const old={...createStory(Date.now()),version:1,finished:true,memories:['둘이 함께 음악 작업을 했다'],choices:{side:'joy'}};
+   await f.sql('update public.sheshe_sessions set story=$2::jsonb where user_id=$1',[user,JSON.stringify(old)]);
+   await send(f.engine,user,'나는 혼자 있는 시간도 필요한 것 같아');
+   assert(context);assert(!JSON.stringify(context.story).includes('음악 작업을 했다'));
+   assertEquals((await f.rpc('sheshe_story_status',{p_user:user})).story.version,STORY_VERSION);
+   const state=await f.engine.handle(user,'GET','state');assert(state.messages.some(m=>m.text==='내 생각을 말해볼게'));
  }finally{await f.close();}
 });
