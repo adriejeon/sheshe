@@ -328,9 +328,9 @@ t('실사용 자동 대화: 온보딩 뒤 시작·동시 조회 중복 방지·�
     while(now+4000<due){now+=4000;await a.look();await b.look();}
     now=due;const snapshots=await Promise.all([a.look(),b.look(),a.look(),b.look(),a.look()]);
     for(const state of snapshots)assertEquals(state.messages.length,1);
-    assert(snapshots[0].messages[0].text.includes('하늘'));assertEquals((await f.sql('select * from public.sheshe_messages')).length,1);
+    assertEquals(snapshots[0].messages[0].text,'어서와ㅋㅋ');assertEquals((await f.sql('select * from public.sheshe_messages')).length,1);
     s=await send(f.engine,user,'안녕!');assertEquals(calls,0);assertEquals(s.remaining,100);
-    assert(s.messages.some(m=>m.text.includes('하늘 안녕')));
+    assert(s.messages.some(m=>m.sender==='joy'&&m.text==='안녕ㅋㅋ'));
     s=await send(f.engine,user,'오늘 힘들었어');assertEquals(calls,1);assert(context.story);assert(context.story.relationships.length>0);
     assert(!JSON.stringify(context.story).includes('우산 두 개'));assert(!JSON.stringify(s).includes('witnessed_memories'));
     assertEquals((await status(f.engine.handle(user,'POST','scene',{}),410)).code,'AUTOMATIC_STORY');
@@ -406,7 +406,7 @@ t('이어하기: 진행도 없는 기존 대화에는 환영을 반복하지 않
     // 사용자가 고른 '처음부터'만 환영을 새로 시작
     s=await f.engine.handle(user,'POST','reset',{});assertEquals(s.messages.length,0);assertEquals(s.profile.nickname,'하늘');
     now+=1200;s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.length,0);
-    await a.look();s=await a.until((await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt);assertEquals(s.messages.map(m=>m.text),['어 하늘 들어왔다']);
+    await a.look();s=await a.until((await f.rpc('sheshe_story_status',{p_user:user})).story.nextAt);assertEquals(s.messages.map(m=>m.text),['어서와ㅋㅋ']);
     assertEquals((await a.look()).messages.length,1);assertEquals((await f.engine.handle(user,'GET','state')).messages.length,1);
   }finally{await f.close();}
 });
@@ -500,7 +500,7 @@ t('단톡을 보고 있을 때만 자동 대화 진행: 일반 조회·읽음·�
     await f.engine.handle(user,'POST','leave',other.signal());await f.engine.handle(user,'GET','state');
     s=await fresh.until((await story()).nextAt);assertEquals((await stored()).length,6);
     const texts=s.messages.filter(m=>m.thread_id==='group').map(m=>`${m.sender}:${m.text}`);
-    assertEquals(new Set(texts).size,6);assertEquals(texts.filter(x=>x==='joy:어 하늘 들어왔다').length,1);
+    assertEquals(new Set(texts).size,6);assertEquals(texts.filter(x=>x==='joy:어서와ㅋㅋ').length,1);
   }finally{await f.close();}
 });
 
@@ -527,11 +527,11 @@ t('보는 중 기록이 없는 이전 진행도는 초기화되지 않고, 사�
     // 같은 조회에 다음 한 줄까지 올 수 있지만, 사용자 발언 → 생성 답장 → 준비된 대사 순서는 지킨다.
     assertEquals(log.slice(4,6),['오늘 좀 힘들었어','무슨 일 있었어?']);
     assert(log.length<=7);
-    if(log.length===7)assertEquals(log[6],'하늘 안녕ㅋㅋ 나 서연');
+    if(log.length===7)assertEquals(log[6],'안녕ㅋㅋ');
   }finally{await f.close();}
 });
 
-t('답장 연결: 준비된 대사의 reply_to는 실제 저장된 단톡 메시지만 가리키고, 지원 전 DB에서는 이름을 넣은 문장으로 도착',async()=>{
+t('답장 연결: 준비된 대사의 reply_to는 실제 저장된 단톡 메시지만 가리키고, 지원 전 DB에서는 독립 문장으로 도착',async()=>{
   const spot=(()=>{for(const [e,ep] of episodes.entries())for(const [b,beat] of ep.beats.entries())for(const [l,line] of beat.lines.entries())if(line[2])return{e,b,l,beat,line};})();
   const run=async(options,strip)=>{
     let now=Date.now();const f=await fixture({stories:true,now:()=>now,...options});
@@ -553,7 +553,7 @@ t('답장 연결: 준비된 대사의 reply_to는 실제 저장된 단톡 메시
   assertEquals(rows.length,spot.l+1);assertEquals(last.text,spot.line[1]);assert(linked,'대상 메시지가 실제로 있음');
   assertEquals([linked.sender,linked.text],[target[0],target[1]]);assert(Number(linked.seq)<Number(last.seq));
   assertEquals(s.messages.at(-1).reply_to,linked.id); // 화면이 받는 값도 같은 id
-  // 최근 메시지 목록을 받지 못하는 DB(마이그레이션 전): 연결하지 않고 이름을 넣은 문장으로
+  // 최근 메시지 목록을 받지 못하는 DB(마이그레이션 전): 연결하지 않고 독립 문장으로
   ({rows}=await run({},true));last=rows.at(-1);
   assertEquals(last.reply_to,null);assertEquals(last.text,spot.line[2].alt);
 });

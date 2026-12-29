@@ -10,7 +10,7 @@ import {WATCH,QUIET} from '../public/pacing.js';
 const ids=['momo','joy','dongdong','musique','cell','jadu','dan','hoi','loop','seori'];
 const onboard=(store,sid)=>store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname:'하늘',age:23,onboarded:true}),sid);
 
-test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으로 재생되고 이름을 개인화함',()=>{
+test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으로 재생되고 본문 호명을 강제하지 않음',()=>{
  let state=createStory(1000000),now=1000000,seen=[],steps=0;
  while(!state.finished && steps++<400){
    now=state.nextAt;const out=advanceStory(state,now,'하늘');assert.equal(out.messages.length,1);
@@ -18,7 +18,7 @@ test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으�
    if(!out.state.finished)assert(out.state.nextAt>now);state=out.state;
  }
  const total=episodes.reduce((n,e)=>n+e.beats.reduce((n,b)=>n+b.lines.length,0),0);
- assert.equal(seen.length,total);assert(seen.some(m=>m.text.includes('하늘')));
+ assert.equal(seen.length,total);assert(!seen.some(m=>m.text.includes('하늘')));
  assert.equal(advanceStory(state,now+86400000,'하늘').messages.length,0);
  assert.equal(steps,total);
 });
@@ -78,7 +78,7 @@ test('로컬 실사용: 입장 후에만 환영하고 한 줄씩 도착, 무료 
    const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
    onboard(store,sid);let s=app.snapshot(sid);assert.equal(s.messages.length,0);assert.deepEqual(s.pendingReplies,[]); // 단톡 입장 전
    s=w.look();assert.equal(s.messages.length,0);assert.equal(s.pendingReplies[0].deliverAt,store.session(sid).story.nextAt);assert(s.pendingReplies[0].deliverAt>=now+WATCH.lead[0]);
-   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,1);assert(s.messages[0].text.includes('하늘'));
+   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,1);assert.equal(s.messages[0].text,'어서와ㅋㅋ');
    assert.equal(w.look().messages.length,1);
    await app.sendMessage(sid,{threadId:'group',text:'안녕!',requestId:'story_hi_001'});assert.equal(calls,0);
    await app.sendMessage(sid,{threadId:'group',text:'오늘 좀 힘들었어',requestId:'story_free_001'});assert.equal(calls,1);
@@ -125,4 +125,16 @@ test('대화명 받침에 맞는 조사를 붙임',()=>{
  assert.equal(renderStoryText('{nickname}는 찍는 쪽이야?', '하늘'),'하늘은 찍는 쪽이야?');
  assert.equal(renderStoryText('{nickname}은 좋아?', '수아'),'수아는 좋아?');
  assert.equal(renderStoryText('{nickname}가 고른 걸 {nickname}한테', '가람'),'가람이 고른 걸 가람한테');
+ for(const [nickname,expected] of [
+  ['하늘','하늘이랑 얘기했어'],['수아','수아랑 얘기했어'],
+  ['하늘☁️','하늘☁️이랑 얘기했어'],['수아✨','수아✨랑 얘기했어'],
+  ['가람  ','가람  이랑 얘기했어'],['수아'.normalize('NFD'),'수아'.normalize('NFD')+'랑 얘기했어'],
+ ])assert.equal(renderStoryText('{nickname}이랑 얘기했어',nickname),expected);
+ assert.equal(renderStoryText('{nickname}로 보내줘','하늘'),'하늘로 보내줘'); // ㄹ 받침
+ assert.equal(renderStoryText('{nickname}로 보내줘','가람'),'가람으로 보내줘');
+ assert.equal(renderStoryText('{nickname}이라고 했어','수아'),'수아라고 했어');
+ assert.equal(renderStoryText('{nickname}랑 {nickname}가 골라','봄'),'봄이랑 봄이 골라');
+ assert.equal(renderStoryText('{nickname}은?', '7'),'7은?');
+ assert.equal(renderStoryText('{nickname}는?', '2'),'2는?');
+ assert.equal(renderStoryText('{nickname}는 어때?', 'Alex'),'Alex는 어때?'); // 모르는 발음은 추측하지 않음
 });

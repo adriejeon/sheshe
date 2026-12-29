@@ -6,8 +6,8 @@ const beat = (lines, pause = 8000, memory = null) => ({ lines, pause, memory, ch
 // 대사는 [인물, 문장] 또는 [인물, 문장, { re, alt }].
 //   re   같은 묶음에서 먼저 나온 대사의 순번. 도착할 때 그 대사가 실제로 저장된 메시지를 찾아 답장으로 잇는다.
 //        순번은 대본 안의 표시일 뿐 메시지 ID로 쓰지 않는다.
-//   alt  저장된 대상 메시지를 찾지 못했을 때(답장 연결 불가) 대신 보내는, 상대 이름을 넣은 문장.
-// 누구에게 하는 말인지 헷갈릴 때만 이름이나 답장을 붙인다. 모든 대사에 이름을 반복하지 않는다.
+//   alt  저장된 대상 메시지를 찾지 못했을 때 대신 보내는, 이름 호명 없이도 독립적으로 읽히는 문장.
+// 다른 인물의 말에 반응할 때는 본문에 이름을 반복하기보다 실제 메시지에 답장으로 잇는다.
 
 // 익명 단톡에서 열린 소모임의 참석 기록만 공유된 배경이다. 고정 썸·공동 직업 이력은 없다.
 export const meetups = [
@@ -19,29 +19,29 @@ export const socialLinks = meetups.map(m => ({members:m.members, dynamic:m.descr
 export const roomPremise = '각자 다른 일을 하며 익명 단톡에서 알게 된 성인들이다. 소모임은 몇 번 열렸고, 같은 모임 참석자끼리만 얼굴을 안다. 함께 참석한 기록이 없는 조합은 아직 직접 만난 적 없다. 수민·서아는 아직 소모임에 나오지 않았고 유저도 기존 소모임에 참석하지 않았다. 얼굴을 안다고 실명·직장·주소·사생활까지 아는 것은 아니다. 고정 커플이나 지정된 짝사랑 상대는 없다. 관심은 실제 주고받은 말에서 생긴다.';
 
 export const episodes = [
-  { id:'welcome', title:'닉네임은 익숙한데 얼굴은 아직', cast:['joy','dan','dongdong','momo'], beats:[
+  { id:'welcome', title:'어서와, 편하게 얘기해', cast:['joy','dan','dongdong','momo'], beats:[
     beat([
-      ['joy','어 {nickname} 들어왔다'],
-      ['joy','안녕ㅋㅋ 나는 지민!'],
-      ['dan','반가워, {nickname}. 편하게 끼어들어도 돼'],
-      ['dongdong','나 다인ㅋㅋ'],
-      ['joy','다인 인사만 보면 되게 얌전하지ㅋㅋ'],
-      ['dongdong','처음부터 뭘해야되는데ㅋㅋ'],
+      ['joy','어서와ㅋㅋ'],
+      ['joy','반가워!'],
+      ['dan','안녕ㅎㅎ'],
+      ['dongdong','하이ㅋㅋ'],
+      ['joy','지금 쉬는 중이야?', {re:3,alt:'난 지금 잠깐 쉬는 중ㅋㅋ'}],
+      ['dongdong','응 잠깐 쉬는중ㅋㅋ', {re:4,alt:'나 잠깐 쉬는중ㅋㅋ'}],
     ],2500,'지민·다은·다인이 유저에게 처음 인사했다.'),
     beat([
-      ['momo','{nickname} 안녕ㅋㅋ 나 서연'],
-      ['momo','여기 다 실제로 아는 사이처럼 보이지'],
-      ['dan','소모 몇 번 했는데 다 같이 나온 적은 없어'],
-      ['joy','다인이랑 다은은 그때 카페에서 봤고'],
-      ['dongdong','서연은 난 아직 못봣어'],
-      ['momo','그러니까ㅋㅋ 채팅은 많이 했는데'],
-    ],3000,'일부 인물은 소모임에서 만났지만 다인과 서연은 아직 직접 만난 적 없다.'),
+      ['momo','안녕ㅋㅋ'],
+      ['momo','난 이제 일 좀 끝났어'],
+      ['dan','오 고생했어', {re:1,alt:'다들 오늘도 고생이네'}],
+      ['joy','이제 쉬어?', {re:1,alt:'난 이제 좀 쉬려고'}],
+      ['dongdong','난 아직 할거 남앗어ㅠ'],
+      ['momo','응 밥부터 먹으려고', {re:3,alt:'나 이제 밥부터 먹으려고'}],
+    ],3000,'서연은 일이 끝나서 밥을 먹으려고 한다고 했고 다인은 아직 할 일이 남았다고 했다.'),
     beat([
-      ['joy','나는 단톡엔 자주 오는데 소모는 잘 못 나가'],
-      ['dongdong','지민 소모오면 말 진짜많이해'],
-      ['joy','다인이랑 있으니까 그렇지ㅋㅋ'],
-      ['dan','{nickname}, 소개는 천천히 해도 돼ㅋㅋ'],
-      ['momo','{nickname}는 지금 뭐 하다가 왔어?'],
+      ['joy','밥 얘기하니까 나도 배고파'],
+      ['dongdong','나 점심 아직'],
+      ['joy','아직도? 뭐라도 먹어ㅋㅋ', {re:1,alt:'나도 뭐 좀 먹어야겠다ㅋㅋ'}],
+      ['dan','난 먹고 들어왔어'],
+      ['momo','점심은 먹었어?'],
     ],12000),
   ] },
   { id:'love-and-action', title:'점심 아직도 못 골랐어', cast:['momo','cell','jadu','loop'], beats:[
@@ -60,17 +60,17 @@ export const episodes = [
     ],8500,'채은이 김밥에 라면도 먹고 싶다고 하자 유리와 유나도 라면이나 국물 이야기를 했고 서연은 집에 라면이 있다고 했다.'),
     beat([
       ['jadu','난 귀찮아서 그냥 시키려고'],
-      ['cell','메뉴 고르면 알려줘ㅋㅋ', {re:0,alt:'유리 메뉴 고르면 알려줘ㅋㅋ'}],
+      ['cell','메뉴 고르면 알려줘ㅋㅋ', {re:0,alt:'나도 메뉴 좀 더 봐야겠다ㅋㅋ'}],
       ['loop','나도 아직 못고름ㅋㅋ'],
-      ['momo','{nickname}는 점심 뭐 먹었어?'],
+      ['momo','점심 뭐 먹었어?'],
     ],20000),
   ] },
   { id:'familiar-love', title:'충전기 갖고 오는 게 귀찮아', cast:['musique','joy','dan','seori'], beats:[
     beat([
       ['joy','아 폰 배터리 3퍼야'],
-      ['musique','충전해'],
+      ['musique','충전해', {re:0,alt:'나도 충전 좀 해야겠다'}],
       ['joy','충전기 다른 방에 있어'],
-      ['dan','ㅋㅋㅋㅋ 가져와'],
+      ['dan','ㅋㅋㅋㅋ 가져와', {re:2,alt:'충전기 가지러 가는 것도 귀찮긴 해ㅋㅋ'}],
       ['joy','응 갔다올게'],
     ],7500),
     beat([
@@ -78,7 +78,7 @@ export const episodes = [
       ['musique','나도 잘 시간 넘겨서 봐'],
       ['joy','나도 그래서 충전할 땐 침대에서 멀리 둬'],
       ['dan','알람 끄러 일어나기 귀찮겠다ㅋㅋ'],
-      ['seori','나도 멀리 둬봐야겠다.', {re:2,alt:'지민 말처럼 멀리 둬봐야겠다.'}],
+      ['seori','나도 멀리 둬봐야겠다.', {re:2,alt:'충전할 때 폰을 좀 멀리 둬봐야겠다.'}],
     ],8500,'서아와 수민은 자기 전에 폰을 오래 본다고 했고 지민은 충전할 때 침대에서 멀리 둔다고 했다.'),
     beat([
       ['musique','난 알람 끄고 다시 누울 것 같아'],
@@ -89,9 +89,9 @@ export const episodes = [
   { id:'contact-and-space', title:'보내고 나서 오타 발견함', cast:['hoi','dongdong','loop','seori'], beats:[
     beat([
       ['loop','아 답장 잘못 보냇어'],
-      ['dongdong','다른사람한테?'],
+      ['dongdong','다른사람한테?', {re:0,alt:'나도 가끔 답장 잘못보내ㅋㅋ'}],
       ['loop','아니ㅋㅋ 오타나서 말이 이상해짐'],
-      ['hoi','수정해서 보내'],
+      ['hoi','수정해서 보내', {re:2,alt:'나도 오타 나면 다시 보내'}],
       ['loop','응 다시 보냇어'],
     ],8000),
     beat([
@@ -109,7 +109,7 @@ export const episodes = [
   { id:'past-love', title:'빨래 개는 건 나중에', cast:['joy','jadu','dan','momo'], beats:[
     beat([
       ['joy','빨래 다 됐다'],
-      ['jadu','널러 가?'],
+      ['jadu','널러 가?', {re:0,alt:'나도 빨래 좀 해야겠다'}],
       ['momo','난 아직 세탁기도 안 돌림'],
       ['joy','응ㅋㅋ 갔다올게'],
     ],8500,'지민은 빨래가 다 돼서 널러 간다고 했고 서연은 아직 세탁기를 돌리지 않았다고 했다.'),
@@ -120,14 +120,14 @@ export const episodes = [
       ['joy','다 널었다'],
     ],8500),
     beat([
-      ['dan','{nickname}는 오늘 집에 있어?'],
+      ['dan','오늘 집에 있어?'],
       ['jadu','난 할 일 다 하면 그냥 쉬려고'],
     ],22000),
   ] },
   { id:'different-values', title:'맵기 고르기 실패', cast:['cell','musique','dongdong','momo'], beats:[
     beat([
       ['cell','떡볶이 매워'],
-      ['musique','몇 단계 시켰는데'],
+      ['musique','몇 단계 시켰는데', {re:0,alt:'난 떡볶이는 순한 맛으로 시켜'}],
       ['cell','보통 맛. 보통이 아닌데'],
       ['dongdong','그래서 난 순한맛ㅋㅋ'],
       ['momo','난 떡볶이는 좀 매워도 먹어'],
@@ -139,7 +139,7 @@ export const episodes = [
       ['momo','주먹밥도 은근 배불러'],
     ],8500,'매운 떡볶이와 함께 먹는 음식으로 수민은 계란찜을 이야기했고 채은은 주먹밥도 시킬걸 그랬다고 했다.'),
     beat([
-      ['cell','{nickname}는 매운 거 잘 먹어?'],
+      ['cell','매운 거 잘 먹어?'],
       ['musique','난 신라면도 좀 매워'],
     ],22000),
   ] },
@@ -153,12 +153,12 @@ export const episodes = [
     beat([
       ['dan','나도 패딩 말고는 못 입겠어'],
       ['loop','카페만 갔다올건데 또 고민중ㅋㅋ'],
-      ['hoi','안에서는 벗으면 되지'],
+      ['hoi','안에서는 벗으면 되지', {re:1,alt:'난 안에서 벗을 수 있게 입고 나가'}],
       ['jadu','맞아 난 어차피 벗을 거라고 막 입고 나감'],
     ],8500,'유나는 카페에 나가려고 옷을 고르고 있었고 다은·지우·유리가 따뜻한 옷 이야기를 보탰다.'),
     beat([
-      ['dan','옷 다 골랐어 유나?'],
-      ['loop','응 패딩입음ㅋㅋ'],
+      ['dan','옷은 다 골랐어?'],
+      ['loop','응 패딩입음ㅋㅋ', {re:0,alt:'나 패딩입음ㅋㅋ'}],
     ],20000),
   ] },
   { id:'next-love', title:'밥 먹고 카페 가?', cast:['seori','momo','jadu','joy'], beats:[
@@ -172,35 +172,35 @@ export const episodes = [
     beat([
       ['momo','나 지금 빵 먹고 싶다'],
       ['jadu','나도 아까부터 빵집 검색 중'],
-      ['joy','서아는 무슨 빵 좋아해?'],
-      ['seori','소금빵'],
-      ['joy','따뜻한 거?'],
-      ['seori','응. 바로 나온 거'],
+      ['joy','무슨 빵 좋아해?'],
+      ['seori','소금빵', {re:2,alt:'난 소금빵 좋아해'}],
+      ['joy','따뜻한 거?', {re:3,alt:'난 빵은 따뜻할 때 먹는 게 좋더라'}],
+      ['seori','응. 바로 나온 거', {re:4,alt:'난 바로 나온 빵이 좋아'}],
     ],9000,'서연은 빵을 먹고 싶다고 했고 유리는 빵집을 검색 중이라고 했다. 서아는 바로 나온 따뜻한 소금빵을 좋아한다고 했다.'),
     beat([
-      ['jadu','{nickname}는 빵 뭐 좋아해?'],
+      ['jadu','빵은 뭐 좋아해?'],
       ['momo','난 하나만 고르라면 앙버터'],
     ],22000),
   ] },
   { id:'meeting-someone', title:'단톡에서는 말 잘하는데', cast:['musique','cell','hoi','dongdong','loop'], beats:[
     beat([
       ['musique','나 아직 소모 한 번도 안 나갔네'],
-      ['dongdong','그러게 수민이 못봣다'],
-      ['cell','나도 다인이랑은 아직'],
-      ['dongdong','우리 맨날 얘기만 햇어ㅋㅋ'],
+      ['dongdong','그러게 아직 못봣다', {re:0,alt:'나도 아직 못 본 사람이 많아'}],
+      ['cell','우리도 아직 못 봤네', {re:1,alt:'나도 아직 못 본 사람이 많아'}],
+      ['dongdong','우리 맨날 얘기만 햇어ㅋㅋ', {re:2,alt:'맨날 여기서만 얘기하네ㅋㅋ'}],
       ['hoi','보다 보면 실제로 본 줄 착각해'],
     ],8000,'수민은 아직 소모임에 나오지 않았고 채은과 다인도 직접 만난 적 없음을 확인했다.'),
     beat([
       ['loop','나 처음보면 말 잘못해'],
-      ['musique','채팅에선 많이 하잖아'],
-      ['loop','그거랑 다르지ㅋㅋ'],
+      ['musique','채팅에선 많이 하잖아', {re:0,alt:'직접 만나면 또 다르긴 하겠네'}],
+      ['loop','그거랑 다르지ㅋㅋ', {re:1,alt:'나 채팅이랑 직접 만나는 건 좀 달라ㅋㅋ'}],
       ['cell','나도 처음엔 좀 조용해'],
       ['hoi','좀 앉아 있으면 괜찮아지더라'],
     ],8500),
     beat([
       ['hoi','여기서는 말하기 편하니까'],
       ['dongdong','난 실제로도 말많음ㅋㅋ'],
-      ['cell','그럴 것 같아ㅋㅋ'],
+      ['cell','그럴 것 같아ㅋㅋ', {re:1,alt:'여기서도 말 편하게 하니까ㅋㅋ'}],
     ],22000),
   ] },
   { id:'courtship-pace', title:'좋아하면 말 더 걸게 돼?', cast:['momo','musique','dan','jadu','loop'], beats:[
@@ -208,7 +208,7 @@ export const episodes = [
       ['loop','너네 좋아하는사람 생기면 티나?'],
       ['momo','난 좀 날걸. 말 계속 걸어서'],
       ['musique','난 잘 모르겠어'],
-      ['dan','본인만 모를 수도ㅋㅋ'],
+      ['dan','본인만 모를 수도ㅋㅋ', {re:2,alt:'본인만 모르는 경우도 있겠지ㅋㅋ'}],
       ['momo','주변에서 먼저 알 때도 있지'],
       ['jadu','난 오히려 말 더 조심하게 돼'],
     ],8500,'서연은 호감이 있으면 말을 더 걸고 유리는 말을 더 조심하게 된다고 했다. 수민은 자기 모습이 어떤지 잘 모르겠다고 했다.'),
@@ -227,7 +227,7 @@ export const episodes = [
       ['jadu','상대가 잘 수도 있고'],
       ['musique','자면 내일 보겠지'],
       ['loop','그치ㅋㅋ 난 괜히 신경쓰이더라'],
-      ['momo','{nickname}는 먼저 말 잘 거는 편이야?'],
+      ['momo','먼저 말 잘 거는 편이야?'],
     ],22000,'잠들기 전 인사 이후 할 말이 생기는 경우와 다음 날 답장하는 이야기를 나눴다. 유저의 연락 방식은 정해지지 않았다.'),
     beat([
       ['dan','근데 상대 답장이 짧으면 뭐 보내?'],
@@ -241,12 +241,21 @@ export const episodes = [
 ];
 
 export function renderStoryText(text, nickname) {
-  const last=String(nickname).codePointAt(String(nickname).length-1);
-  const final=last>=0xAC00 && last<=0xD7A3 && (last-0xAC00)%28!==0;
-  for(const [a,b] of [['은','는'],['이','가'],['을','를'],['과','와']]) {
-    text=text.replaceAll(`{nickname}${a}`,`${nickname}${final?a:b}`).replaceAll(`{nickname}${b}`,`${nickname}${final?a:b}`);
-  }
-  return text.replaceAll('{nickname}',nickname);
+  const name=String(nickname ?? '');
+  // 끝의 꾸밈 이모지·공백·문장부호를 제외하고, 분해된 한글도 합쳐 받침을 확인한다.
+  const spoken=name.normalize('NFC').replace(/[\p{P}\p{S}\p{M}\p{Cf}\s]+$/gu,'');
+  const last=Array.from(spoken).at(-1), digit=['영','일','이','삼','사','오','육','칠','팔','구'];
+  const code=(/^[0-9]$/.test(last || '') ? digit[Number(last)] : last)?.codePointAt(0);
+  const jong=code>=0xAC00 && code<=0xD7A3 ? (code-0xAC00)%28 : null;
+  const forms=[['은','는'],['이','가'],['을','를'],['과','와'],['이랑','랑'],['이라고','라고'],['이라도','라도'],['이나','나'],['이든','든'],['으로','로']];
+  const pairs=new Map(forms.flatMap(pair=>pair.map(form=>[form,pair])));
+  // 긴 조사를 먼저 읽는다. "이랑"의 "이"만 "가"로 바꾸는 식의 부분 치환을 막는다.
+  return String(text).replace(/\{nickname\}(?:(이라고|이라도|이랑|이든|이나|으로|라고|라도|랑|든|나|은|는|이|가|을|를|과|와|로)(?=$|[\s\p{P}\p{S}]|도|만|부터|까지))?/gu,(_,particle)=>{
+    // 영어 등 발음을 알 수 없는 이름은 추측하지 않고 원래 조사를 둔다. 본문에서는 호명을 최소화한다.
+    if(!particle || jong===null)return name+(particle || '');
+    const pair=pairs.get(particle), consonant=particle==='으로' || particle==='로' ? jong!==0 && jong!==8 : jong!==0;
+    return name+pair[consonant?0:1];
+  });
 }
 
 export function createStory(now) {
@@ -280,7 +289,7 @@ export function restoreStory(now, groupMessages = []) {
   const beats = episodes.flatMap((ep, e) => ep.beats.map((b, i) => ({ e, i, b })));
   let last = -1, lastEnd = -1; const complete = new Set();
   beats.forEach(({ b }, index) => {
-    // 답장 연결 대신 이름을 넣어 보낸 문장(alt)도 같은 대사로 본다.
+    // 답장 대상을 찾지 못해 보낸 독립 문장(alt)도 같은 대사로 본다.
     const tests = b.lines.map(([, text, link]) => { const main = lineTest(text), alt = link?.alt ? lineTest(link.alt) : null; return value => main(value) || Boolean(alt) && alt(value); });
     let best = 0, bestEnd = -1;
     for (let at = 0; at < spoken.length; at++) {
@@ -449,8 +458,9 @@ export function advanceStory(current, now, nickname, { busyUntil = 0, pending = 
   let body=text, replyTo=null;
   if(link) {
     // 대상 대사가 실제로 저장돼 있고 그 뒤에 사용자가 말하지 않았을 때만 그 메시지 ID로 답장을 잇는다.
-    const target=b.lines[link.re], want=renderStoryText(target[1],nickname), log=Array.isArray(recent) ? recent : [];
-    for(let i=log.length-1;i>=0 && log[i].sender!=='user';i--) if(log[i].sender===target[0] && log[i].text===want && log[i].id) {replyTo=log[i].id;break;}
+    const target=b.lines[link.re], log=Array.isArray(recent) ? recent : [];
+    const possible=[target[1],target[2]?.alt].filter(Boolean).map(value=>renderStoryText(value,nickname));
+    for(let i=log.length-1;i>=0 && log[i].sender!=='user';i--) if(log[i].sender===target[0] && possible.includes(log[i].text) && log[i].id) {replyTo=log[i].id;break;}
     if(!replyTo) body=link.alt || text;
   }
   state.visibleEpisode=state.episode;
@@ -482,7 +492,7 @@ export function interruptStory(current, now, text) {
   // 가치관·경험 답변은 정답 선택지로 처리하지 않고 AI가 실제 의미에 답한다.
   let reply=null, attentionTarget=null;
   if(!reply && !state.welcomeReply && state.episode===0 && /^(?:(?:다들|모두)\s*)?(?:안녕(?:하세요)?|반가워(?:요)?|하이|잘\s?부탁해(?:요)?)[!~.ㅋㅎ\s]*$/.test(text)) {
-    reply=[['joy','{nickname} 안녕ㅋㅋ 기다렸어'],['dan','반가워. 여기서는 편하게 얘기해도 돼']];state.greeted=true;state.welcomeReply=true;
+    reply=[['joy','안녕ㅋㅋ'],['dan','어서와ㅎㅎ']];state.greeted=true;state.welcomeReply=true;
   }
   // Abandon only the rest of the current conversational beat, not the entire episode.
   // A new beat starts with its own subject; a dangling punchline never follows the user's unrelated turn.

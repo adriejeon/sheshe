@@ -12,7 +12,7 @@ import {createStore,createApp} from '../server.mjs';
 import {watcher} from './watching.mjs';
 
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const WELCOME='어 하늘 들어왔다';
+const WELCOME='어서와ㅋㅋ';
 const onboard=(store,sid,nickname='하늘')=>store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname,age:23,onboarded:true}),sid);
 const count=(messages,text)=>messages.filter(m=>m.text===text).length;
 function play(lines,nickname='하늘') {
@@ -83,7 +83,7 @@ test('로컬 서버: 새로고침·재입장·재실행에도 환영은 한 번,
    now+=3600000;s=app.snapshot(sid);assert.deepEqual(s.messages.map(m=>m.id),before);
    s=w.look();assert.deepEqual(s.messages.map(m=>m.id),before); // 재입장한 순간에도 그대로
    for(let i=0;i<40;i++)s=w.until(store.session(sid).story.nextAt);
-   assert.equal(count(s.messages,WELCOME),1);assert.equal(count(s.messages,'안녕ㅋㅋ 나는 지민!'),1);
+   assert.equal(count(s.messages,WELCOME),1);assert.equal(count(s.messages,'반가워!'),1);
    assert.equal(new Set(s.messages.map(m=>`${m.sender}:${m.text}`)).size,s.messages.length);
    assert.deepEqual(s.messages.slice(0,4).map(m=>m.id),before);
  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}

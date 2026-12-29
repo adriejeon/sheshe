@@ -105,7 +105,7 @@ test('로컬 서버: 앱을 켜고 친구 목록·프로필·개인톡에 머무
  // 단톡 입장: 여백 → 입력 중 → 한 줄
  const w=watcher(q=>call('/api/state?'+new URLSearchParams(q)),clock,'tab_test_0002');
  s=await w.look();assert.equal(group(s).length,0);assert.equal(s.watching,true);assert.equal(s.typing.filter(x=>x.threadId==='group').length,1);
- s=await w.untilAsync(story().nextAt);assert.equal(group(s).length,1);assert.equal(group(s)[0].text,'어 하늘 들어왔다');
+ s=await w.untilAsync(story().nextAt);assert.equal(group(s).length,1);assert.equal(group(s)[0].text,'어서와ㅋㅋ');
  // 떠난다고 알린 뒤에는 이전에 출발한 신호가 늦게 도착해도 진행하지 않는다
  const late=w.signal(),due=story().nextAt;
  s=await call('/api/leave',{viewer:w.id,n:w.signal().n});assert.equal(s.watching,false);assert.deepEqual(s.typing,[]);
@@ -164,7 +164,7 @@ test('로컬 서버: 다른 화면·탭 숨김(퇴장 신호)과 종료·끊김(
   }
   for(let i=0;i<30;i++){s=fresh.until(story().nextAt);}
   const texts=scripted(s).map(m=>`${m.sender}:${m.text}`);assert.equal(new Set(texts).size,texts.length);
-  assert.equal(texts.filter(x=>x==='joy:어 하늘 들어왔다').length,1);
+  assert.equal(texts.filter(x=>x==='joy:어서와ㅋㅋ').length,1);
   // 도착 순서는 대본 순서 그대로(건너뛰거나 되돌아가지 않음)
   const order=episodes.flatMap(e=>e.beats.flatMap(b=>b.lines.map(([sender,text,link])=>[`${sender}:${renderStoryText(text,'하늘')}`,link?.alt?`${sender}:${renderStoryText(link.alt,'하늘')}`:null])));
   texts.forEach((x,i)=>assert(order[i].includes(x),`${i}번째 대사`));
@@ -223,13 +223,13 @@ test('로컬 서버: 두 탭이 함께 보거나 한 탭만 볼 때도 같은 �
  }finally{store.db.close();}
 });
 
-test('답장 연결: 준비된 대사는 실제로 저장된 대상 메시지에만 답장으로 이어지고, 찾지 못하면 이름을 넣어 보냄',()=>{
- // 대본의 순번(re)은 같은 묶음의 앞선 대사만 가리키고, 대체 문장에는 그 상대의 이름이 들어 있다
+test('답장 연결: 준비된 대사는 실제로 저장된 대상 메시지에만 답장으로 이어지고, 찾지 못하면 독립 문장으로 보냄',()=>{
+ // 대본의 순번(re)은 같은 묶음의 앞선 대사만 가리키고, 대체 문장은 이름 호명 없이도 독립적으로 읽힌다
  const names={momo:'서연',joy:'지민',dongdong:'다인',musique:'수민',cell:'채은',jadu:'유리',dan:'다은',hoi:'지우',loop:'유나',seori:'서아'};
  let linked=0;
  for(const ep of episodes)for(const b of ep.beats)b.lines.forEach(([sender,text,link],i)=>{
   if(!link)return;linked++;
-  assert(Number.isInteger(link.re)&&link.re>=0&&link.re<i);assert.notEqual(b.lines[link.re][0],sender);assert(link.alt.includes(names[b.lines[link.re][0]]));assert.equal(b.lines[link.re][2],undefined);
+  assert(Number.isInteger(link.re)&&link.re>=0&&link.re<i);assert.notEqual(b.lines[link.re][0],sender);assert.equal(typeof link.alt,'string');assert(link.alt.length>0);assert(!link.alt.includes(names[b.lines[link.re][0]]));
  });
  assert(linked>=2);
  const at=(id,text)=>{for(const [e,ep] of episodes.entries())for(const [bi,b] of ep.beats.entries())for(const [li,l] of b.lines.entries())if(ep.id===id&&l[1]===text)return{e,bi,li,b};};
@@ -239,14 +239,14 @@ test('답장 연결: 준비된 대사는 실제로 저장된 대상 메시지에
  // 대상(지민의 질문)이 저장돼 있으면 그 메시지의 실제 ID로 연결하고 문장은 그대로
  let out=advanceStory(state,10,'하늘',{recent:log}).messages[0];
  assert.equal(out.reply_to,'msg_real_2');assert.equal(log[2].sender,'joy');assert.equal(out.text,'나도 멀리 둬봐야겠다.');
- // 대상이 없거나(이력 없음·다른 문장), 그 뒤에 사용자가 말했으면 연결하지 않고 이름을 넣는다
+ // 대상이 없거나(이력 없음·다른 문장), 그 뒤에 사용자가 말했으면 연결하지 않고 독립 문장으로 보낸다
  for(const recent of [null,[],log.filter(m=>m.id!=='msg_real_2'),[...log,{id:'u1',sender:'user',text:'잠깐만'}],log.map(m=>({...m,id:undefined}))]) {
-  out=advanceStory(state,10,'하늘',{recent}).messages[0];assert.equal(out.reply_to,null);assert.equal(out.text,'지민 말처럼 멀리 둬봐야겠다.');
+  out=advanceStory(state,10,'하늘',{recent}).messages[0];assert.equal(out.reply_to,null);assert.equal(out.text,'충전할 때 폰을 좀 멀리 둬봐야겠다.');
  }
  // 대본 순번과 같은 숫자의 메시지가 있어도 ID로 쓰지 않는다
  out=advanceStory(state,10,'하늘',{recent:[{id:'2',sender:'momo',text:'딴소리'}]}).messages[0];assert.equal(out.reply_to,null);
- // 이름을 넣어 보낸 문장도 이어하기 복원에서 같은 대사로 인정한다
- const history=[...spot.b.lines.slice(0,spot.li).map(([sender,text])=>({sender,text,created_at:1})),{sender:'seori',text:'지민 말처럼 멀리 둬봐야겠다.',created_at:2}];
+ // 독립 문장도 이어하기 복원에서 같은 대사로 인정한다
+ const history=[...spot.b.lines.slice(0,spot.li).map(([sender,text])=>({sender,text,created_at:1})),{sender:'seori',text:'충전할 때 폰을 좀 멀리 둬봐야겠다.',created_at:2}];
  const restored=restoreStory(100,history);assert.equal(restored.episode,spot.e);assert.equal(restored.beat,spot.bi+1);
 });
 
@@ -255,16 +255,17 @@ test('로컬 서버: 답장으로 이어진 준비된 대사는 같은 방에 �
  try{
   const w=tab();w.look();let s;
   for(let i=0;i<400;i++){s=w.until(story().nextAt);if(group(s).some(m=>m.text==='나도 멀리 둬봐야겠다.'))break;}
-  const replies=group(s).filter(m=>m.reply_to);assert.equal(replies.length,2);
+  const replies=group(s).filter(m=>m.reply_to);assert.equal(replies.length,10);
   for(const m of replies){
    const target=s.messages.find(x=>x.id===m.reply_to);
    assert(target,'대상 메시지가 실제로 있음');assert.equal(target.thread_id,'group');assert(target.seq<m.seq,'먼저 도착한 메시지');assert.notEqual(target.sender,m.sender);
   }
-  assert.deepEqual(replies.map(m=>[m.sender,s.messages.find(x=>x.id===m.reply_to).sender]),[['cell','jadu'],['seori','joy']]);
-  assert.equal(s.messages.find(x=>x.id===replies[1].reply_to).text,'나도 그래서 충전할 땐 침대에서 멀리 둬');
-  // 지칭이 모호하던 대사는 이름을 넣은 문장으로 도착한다
+  assert.deepEqual(replies.slice(-1).map(m=>[m.sender,s.messages.find(x=>x.id===m.reply_to).sender]),[['seori','joy']]);
+  assert.equal(s.messages.find(x=>x.id===replies.at(-1).reply_to).text,'나도 그래서 충전할 땐 침대에서 멀리 둬');
+  // 본문에 이름을 넣지 않아도 답장 대상으로 구분한다
   const texts=group(s).map(m=>m.text);
-  for(const line of ['다인 인사만 보면 되게 얌전하지ㅋㅋ','지민 소모오면 말 진짜많이해','하늘은 지금 뭐 하다가 왔어?'])assert(texts.includes(line),line);
+  assert(texts.includes('지금 쉬는 중이야?'));
+  assert(!texts.some(x=>/나는 지민|나 다인|다인 인사만|하늘[은는이가]/.test(x)));
   assert(!texts.some(x=>/^얘 인사만|^너는 웃는소리/.test(x)));
  }finally{store.db.close();}
 });
@@ -280,7 +281,7 @@ test('로컬 서버: 보는 중 기록이 없는 이전 저장분은 초기화�
   const next=tab('tab_test_0009');s=next.look();assert.deepEqual(s.messages.map(m=>m.id),ids);
   assert.equal(story().episode,old.episode);assert.equal(story().beat,old.beat);assert.equal(story().line,old.line);assert.deepEqual(story().memories,old.memories);
   s=next.until(story().nextAt);assert.equal(s.messages.length,6);assert.deepEqual(s.messages.slice(0,5).map(m=>m.id),ids);
-  assert.equal(s.messages.at(-1).text,'처음부터 뭘해야되는데ㅋㅋ');
+  assert.equal(s.messages.at(-1).text,'응 잠깐 쉬는중ㅋㅋ');
  }finally{store.db.close();}
 });
 
@@ -296,4 +297,19 @@ test('느린 연결에서도 인사 전 자동 첫 대사가 진행되고 명시
   assert.equal(app.snapshot(sid).messages.length,1);
   assert.equal(app.snapshot(sid).watching,false);
  }finally{store.db.close();}
+});
+
+test('인용한 말에도 다시 답장할 수 있고, 대상이 독립 문장으로 도착했어도 실제 ID를 찾아 연결한다',()=>{
+ for(const missing of [false,true]){
+  let state=createStory(0);const log=[];
+  for(let i=0;i<6;i++){
+   const out=advanceStory(state,state.nextAt,'하늘🙂',{recent:log});
+   const message=out.messages[0];
+   log.push({...message,id:missing&&i===3?null:`real_welcome_${i}`});state=out.state;
+  }
+  assert.equal(log[4].reply_to,missing?null:'real_welcome_3');
+  assert.equal(log[4].text,missing?'난 지금 잠깐 쉬는 중ㅋㅋ':'지금 쉬는 중이야?');
+  assert.equal(log[5].reply_to,'real_welcome_4');
+  assert(!log.some(m=>/나는 지민|나 다인|다인 인사만|하늘/.test(m.text)));
+ }
 });

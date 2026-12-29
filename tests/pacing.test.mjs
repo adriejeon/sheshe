@@ -249,7 +249,7 @@ test('로컬 서버 단톡: 자동 대화의 입력 중은 한 명씩, 사용자
   assert.equal(s.messages.filter(m=>m.sender==='user').length,1);
   // 여백이 지나면 다음 묶음의 첫 대사 한 줄만 이어진다(끊긴 묶음의 나머지는 건너뜀).
   s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,before+1);
-  assert.equal(s.messages.at(-1).text,'하늘 안녕ㅋㅋ 나 서연');
+  assert.equal(s.messages.at(-1).text,'안녕ㅋㅋ');
  }finally{store.db.close();}
 });
 
