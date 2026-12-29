@@ -5,7 +5,7 @@ import { createHandler, parseOrigins, defaultOrigins } from '../functions/_share
 import { generated } from '../../scripts/sync-functions.mjs';
 import { scenes } from '../../public/core.js';
 import { createStory, STORY_VERSION, episodes } from '../../public/story.js';
-import { WATCH } from '../../public/pacing.js';
+import { WATCH, QUIET } from '../../public/pacing.js';
 
 const t = (name, fn) => Deno.test({ name, fn, sanitizeResources: false, sanitizeOps: false });
 const status = async (promise, code) => { const error = await assertRejects(() => promise, AppError); assertEquals(error.status, code); return error; };
@@ -293,10 +293,10 @@ t('입력 중 표시(단톡): 자동 대화는 다음 한 명만, 답장이 예�
     assertEquals(s.typing.length,1);assertEquals(s.typing[0].until,story.nextAt);assert(s.typing[0].from>=now+300);
     s=await send(f.engine,user,'오늘 좀 힘들었어',{watch:w.signal()});
     const item=(await f.sql('select item from public.sheshe_outbox'))[0].item;
-    assertEquals(s.typing,[{threadId:'group',sender:item.sender,from:item.typing_at,until:item.deliver_at}]);assertEquals(item.quiet_ms,40000);
+    assertEquals(s.typing,[{threadId:'group',sender:item.sender,from:item.typing_at,until:item.deliver_at}]);assertEquals(item.quiet_ms,QUIET.afterQuestion);
     await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
     s=await f.engine.handle(user,'GET','state');assertEquals(s.messages.at(-1).text,'무슨 일 있었어?');
-    const after=(await f.rpc('sheshe_story_status',{p_user:user})).story;assert(after.nextAt>=Date.now()+40000-2000,'되물은 뒤의 여백');
+    const after=(await f.rpc('sheshe_story_status',{p_user:user})).story;assert(after.nextAt>=Date.now()+QUIET.afterQuestion-2000,'되물은 뒤의 여백');
     assertEquals(s.messages.filter(m=>m.sender!=='user').length,2); // 준비된 대사가 답장을 추월하지 않음
   }finally{await f.close();}
 });
@@ -523,7 +523,11 @@ t('보는 중 기록이 없는 이전 진행도는 초기화되지 않고, 사�
     assertEquals(s.messages.filter(m=>m.thread_id==='group'&&m.sender!=='user').length,4);
     await f.sql("update public.sheshe_outbox set deliver_at=now()-interval '1 second'");
     s=await next.look();const log=s.messages.filter(m=>m.thread_id==='group').map(m=>m.text);
-    assertEquals(log.slice(-2),['오늘 좀 힘들었어','무슨 일 있었어?']);
+    // JS 시계는 하루 넘게 앞서 있고 DB는 실제 시계로 flush한다. 빨라진 인사 일정이 이미 지났으면
+    // 같은 조회에 다음 한 줄까지 올 수 있지만, 사용자 발언 → 생성 답장 → 준비된 대사 순서는 지킨다.
+    assertEquals(log.slice(4,6),['오늘 좀 힘들었어','무슨 일 있었어?']);
+    assert(log.length<=7);
+    if(log.length===7)assertEquals(log[6],'하늘 안녕ㅋㅋ 나 서연');
   }finally{await f.close();}
 });
 

@@ -1,7 +1,7 @@
 // 메시지 속도와 입력 중 표시: 시간 계산(pacing.js)과 서버가 내보내는 상태 전환.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pace,planReplies,typeMs,readMs,thinkMs,keystrokes,messageKind,asksUser,scheduledTyping,seeded,paceProfiles,LIMITS,QUIET,WATCH} from '../public/pacing.js';
+import {pace,planReplies,typeMs,readMs,thinkMs,keystrokes,messageKind,asksUser,scheduledTyping,seeded,paceProfiles,LIMITS,QUIET,WATCH,WELCOME} from '../public/pacing.js';
 import {watcher} from './watching.mjs';
 import {episodes,createStory,advanceStory,interruptStory,storyPace,storyTyping} from '../public/story.js';
 import {createApp,createStore} from '../server.mjs';
@@ -28,8 +28,8 @@ test('짧은 맞장구 < 중간 문장 < 긴 의견 순으로 늦게 도착하�
  const s=after(SHORT),m=after(MEDIUM),l=after(LONG);
  assert(s.total<m.total && m.total<l.total,`${s.total} ${m.total} ${l.total}`);
  assert(s.total>=LIMITS.reply[0] && s.total<=2500,`맞장구 ${s.total}`);
- assert(m.total>=3500 && m.total<=8000,`중간 ${m.total}`);
- assert(l.total>=8000 && l.total<=LIMITS.reply[1],`긴 의견 ${l.total}`);
+ assert(m.total>=2000 && m.total<=5000,`중간 ${m.total}`);
+ assert(l.total>=5000 && l.total<=LIMITS.reply[1],`긴 의견 ${l.total}`);
  // 긴 말은 읽고 생각하는 시간이 따로 느껴진다.
  assert(l.think>m.think*2);assert(l.type>m.type);
  // 아무리 길어도 상한을 넘지 않고, 난수가 극단이어도 범위 안.
@@ -81,14 +81,27 @@ test('생성 답장 계획: 읽기→입력 순서, 입력 구간은 도착 직�
  assert(plan[2].typing_at>=plan[1].deliver_at+400); // 다른 사람은 앞 말풍선이 도착하고 읽은 뒤에 입력한다
  // 긴 답장은 짧은 답장보다 늦게 도착한다(같은 사람, 같은 조건).
  const at=text=>planReplies([{speaker:'joy',text}],{cast:['joy'],now:0,random:mid,prior:'안녕'})[0].deliver_at;
- assert(at(LONG)>at('응')+5000);assert(at(LONG)<=LIMITS.firstLead+LIMITS.type[1]);
+ assert(at(LONG)>at('응')+2500);assert(at(LONG)<=LIMITS.firstLead+LIMITS.type[1]);
 });
 
 test('이미 생성에 쓴 시간은 대기에서 빼고, 아주 오래 걸렸어도 입력 중은 잠깐 보인 뒤 도착',()=>{
  const run=elapsed=>planReplies([{speaker:'joy',text:MEDIUM}],{cast:['joy'],now:100000,random:mid,prior:'안녕',elapsed})[0];
- const instant=run(0),slow=run(2000),stuck=run(60000);
- assert.equal(slow.deliver_at,instant.deliver_at-2000); // 사용자가 보낸 시점 기준 도착 시각은 같다
+ const instant=run(0),slow=run(1000),stuck=run(60000);
+ assert.equal(slow.deliver_at,instant.deliver_at-1000); // 이미 생성에 쓴 1초를 다시 기다리지 않는다
  assert.equal(stuck.typing_at,100000);assert(stuck.deliver_at-stuck.typing_at>=900 && stuck.deliver_at-stuck.typing_at<=instant.deliver_at-instant.typing_at);
+});
+
+test('모든 인물의 보통 답장은 연출 7초 이내, 자리를 비운 연출도 20초 이내로 제한한다',()=>{
+ const text='나도 밥 먹고 이제 잠깐 쉬는 중ㅋㅋ';
+ for(const speaker of Object.keys(paceProfiles)){
+  const ready=planReplies([{speaker,text}],{cast:[speaker],now:0,prior:'오늘 점심 뭐 먹었어?',random:mid})[0];
+  assert(ready.deliver_at<=7000,`${speaker}의 보통 답장이 늦음: ${ready.deliver_at}`);
+  for(const random of [()=>0,()=>0.999]){
+   const away=planReplies([{speaker,text}],{cast:[],now:0,prior:'오늘 점심 뭐 먹었어?',random})[0];
+   assert(away.deliver_at<=20000,`${speaker}의 자리 비움 대기가 너무 김: ${away.deliver_at}`);
+   assert(away.typing_at<away.deliver_at);assert(away.deliver_at-away.typing_at>=700);
+  }
+ }
 });
 
 test('답장이 사용자에게 되물으면 준비된 대화가 더 오래 물러남',()=>{
@@ -110,27 +123,47 @@ test('자동 대화 전체: 길이·화자에 따라 간격이 달라지고 입�
   now=s.nextAt;const typing=storyTyping(s,'하늘');const p=storyPace(s,'하늘');
   assert.equal(typing.until,now);assert(typing.from<now);assert(now-typing.from<=LIMITS.type[1]);
   if(prev){assert(typing.from>=prev.at+300,'앞 대사가 도착한 뒤에만 입력 중');
-   if(s.line>0){const gap=now-prev.at;inner.push(gap);
+   if(s.line>0){const gap=now-prev.at;if(s.episode>0)inner.push(gap);
     assert(gap>=LIMITS.burst[0]);assert(gap<=LIMITS.reply[1]+QUIET.askedUser[1]);
     // 다음 차례라는 이유로 대기 전체를 입력 중으로 채우지 않는다.
     if(prev.sender!==p.sender)assert(typing.from-prev.at>=p.read,'읽는 동안은 표시 없음');
     if(asksUser(prev.raw))assert(gap>=QUIET.askedUser[0],'사용자에게 물은 뒤의 여백');}
-   else assert(now-prev.at>=16000,'대화 묶음 사이의 여백');}
+   else assert(now-prev.at>=prev.pause,'대화 묶음 사이의 여백');}
   const [sender,raw]=episodes[s.episode].beats[s.beat].lines[s.line];const out=advanceStory(s,now,'하늘');
   assert.equal(out.messages.length,1);assert.equal(out.messages[0].sender,typing.sender);
   // 같은 진행 위치는 다시 계산해도 같은 시각(재조회마다 흔들리지 않는다).
   assert.equal(advanceStory(s,now,'하늘').state.nextAt,out.state.nextAt);
-  prev={at:now,sender,raw};s=out.state;
+  prev={at:now,sender,raw,pause:episodes[s.episode].beats[s.beat].pause};s=out.state;
  }
  assert(s.finished);assert(new Set(inner).size>inner.length*0.8,'일정한 간격이 아님');
- const sorted=[...inner].sort((a,b)=>a-b);assert(sorted[sorted.length>>1]>=4000,'중앙 간격이 충분히 김');
+ const sorted=[...inner].sort((a,b)=>a-b);assert(sorted[sorted.length>>1]>=1500&&sorted[sorted.length>>1]<=4000,'일반 대화는 짧은 간격으로 한 줄씩 이어짐');
+});
+
+test('단톡 입장 첫 인사는 2.5초 이내, 첫 여섯 인사는 17초 이내에 한 줄씩 도착한다',()=>{
+ const store=createStore();let now=100000;
+ try {
+  const sid=store.createSession().id;onboard(store,sid);
+  const app=createApp({store,now:()=>now});
+  const clock={get now(){return now},set now(v){now=v}};
+  const w=watcher(x=>app.snapshot(sid,x),clock);const entered=now;
+  let s=w.look();assert.equal(s.messages.length,0);
+  for(let i=0;i<6;i++){
+   const due=store.session(sid).story.nextAt;
+   s=w.until(due-1);assert.equal(s.messages.length,i,'예정 시각 전에는 도착하지 않음');
+   s=w.until(due);assert.equal(s.messages.length,i+1,'한 번에 한 줄씩 도착');
+   if(i===0)assert(now-entered>=1000&&now-entered<=2500,'첫 인사 연출 대기');
+  }
+  assert(now-entered<=17000,'인사 여섯 줄을 기다리는 시간이 길어지지 않음');
+  assert(store.session(sid).story.nextAt-now<=3000,'인사 묶음 사이에도 길게 멈추지 않음');
+  assert.equal(s.remaining,100,'고정 인사는 AI 호출 없음');
+ }finally{store.db.close();}
 });
 
 test('사용자에게 묻고 끝난 묶음은 최소 여백을 지키고 끼어든 뒤에는 입력 중이 예정 시각 직전에만 생김',()=>{
- for(const ep of episodes)for(const b of ep.beats)if(asksUser(b.lines.at(-1)[1]))assert(Math.max(b.pause,QUIET.beatQuestion)>=45000);
+ for(const [index,ep] of episodes.entries())for(const b of ep.beats)if(asksUser(b.lines.at(-1)[1]))assert(Math.max(b.pause,index===0?WELCOME.questionPause:QUIET.beatQuestion)>=(index===0?12000:18000));
  let s=advanceStory(createStory(0),1200,'하늘').state;
  const out=interruptStory(s,1300,'오늘 좀 힘들었어');const typing=storyTyping(out.state,'하늘');
- assert.equal(typing.until,1300+QUIET.afterUser);assert(typing.from>1300+30000);
+ assert.equal(typing.until,1300+QUIET.afterUser);assert(typing.from>=1300+QUIET.afterUser-LIMITS.type[1]);
 });
 
 test('오래 자리를 비운 뒤: 밀린 대사를 즉시 보내지 않고 짧은 입력 중 뒤에 한 줄씩 이어감',()=>{

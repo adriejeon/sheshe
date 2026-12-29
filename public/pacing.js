@@ -8,19 +8,19 @@
 //   burst  같은 사람이 다음 말풍선을 이어 보낼 때의 짧은 틈 (read·think 대신)
 // 입력 중 표시는 type 구간에만 켠다. 이 값은 실제 키 입력이 아니라 도착 일정에서 추정한 연출이다.
 
-// 체험용으로 압축한 실제 시간. first/busy는 알림을 확인하기까지의 생활 리듬이고,
-// AI 문맥(messaging)에도 그대로 전달되므로 값과 항목을 바꾸지 않는다.
+// 체험용으로 압축한 시간. first/busy는 알림 확인까지의 생활 리듬이다.
+// 인물별 차이는 유지하며 단톡·개인톡 모두 빠르게 답한다. AI 문맥에도 같은 값을 전달한다.
 export const replyRhythms = {
-  momo: { style: 'mixed', first: [5000, 14000], busy: [22000, 45000], gap: [800, 1900], maxBubbles: 3 },
-  joy: { style: 'burst', first: [1000, 3500], busy: [5000, 11000], gap: [350, 1100], maxBubbles: 4 },
-  dongdong: { style: 'burst', first: [6000, 14000], busy: [25000, 55000], gap: [400, 1300], maxBubbles: 4 },
-  musique: { style: 'compact', first: [9000, 20000], busy: [30000, 60000], gap: [1400, 2800], maxBubbles: 2 },
-  cell: { style: 'collected', first: [10000, 24000], busy: [30000, 65000], gap: [1800, 3500], maxBubbles: 1 },
-  jadu: { style: 'collected', first: [10000, 23000], busy: [30000, 60000], gap: [1600, 3200], maxBubbles: 1 },
-  dan: { style: 'compact', first: [3500, 9000], busy: [18000, 35000], gap: [900, 2000], maxBubbles: 2 },
-  hoi: { style: 'collected', first: [12000, 28000], busy: [35000, 75000], gap: [1800, 3000], maxBubbles: 1 },
-  loop: { style: 'burst', first: [2000, 6000], busy: [18000, 40000], gap: [300, 1000], maxBubbles: 4 },
-  seori: { style: 'collected', first: [8000, 18000], busy: [25000, 50000], gap: [1200, 2400], maxBubbles: 1 },
+  momo: { style: 'mixed', first: [1000, 2800], busy: [4500, 9000], gap: [800, 1900], maxBubbles: 3 },
+  joy: { style: 'burst', first: [400, 1000], busy: [1200, 2800], gap: [350, 1100], maxBubbles: 4 },
+  dongdong: { style: 'burst', first: [1200, 3000], busy: [5000, 10000], gap: [400, 1300], maxBubbles: 4 },
+  musique: { style: 'compact', first: [1800, 3600], busy: [6000, 11000], gap: [1400, 2800], maxBubbles: 2 },
+  cell: { style: 'collected', first: [2000, 4200], busy: [6000, 12000], gap: [1800, 3500], maxBubbles: 1 },
+  jadu: { style: 'collected', first: [1800, 4000], busy: [6000, 11000], gap: [1600, 3200], maxBubbles: 1 },
+  dan: { style: 'compact', first: [700, 2000], busy: [3500, 7000], gap: [900, 2000], maxBubbles: 2 },
+  hoi: { style: 'collected', first: [2400, 4500], busy: [7000, 14000], gap: [1800, 3000], maxBubbles: 1 },
+  loop: { style: 'burst', first: [500, 1400], busy: [3500, 8000], gap: [300, 1000], maxBubbles: 4 },
+  seori: { style: 'collected', first: [1600, 3500], busy: [5000, 10000], gap: [1200, 2400], maxBubbles: 1 },
 };
 
 // 인물별 말하는 속도. 기존 답장 리듬(style)에서 이어지는 값이다.
@@ -41,18 +41,18 @@ export const paceProfiles = {
 const DEFAULT_PACE = { keys: 9, think: 1, read: 1 };
 
 export const LIMITS = {
-  type: [700, 11000],          // 한 말풍선 입력 시간(표시가 깜빡임으로 보이지 않을 최소 길이)
-  reply: [1400, 20000],        // 다른 사람의 말 뒤: 읽기+머뭇거림+입력
-  burst: [1300, 9000],         // 같은 사람의 다음 말풍선
-  firstLead: 80000,            // 첫 답장까지의 전체 대기 상한
+  type: [700, 6500],          // 한 말풍선 입력 시간(표시가 깜빡임으로 보이지 않을 최소 길이)
+  reply: [1200, 10000],        // 다른 사람의 말 뒤: 읽기+머뭇거림+입력
+  burst: [1200, 5000],         // 같은 사람의 다음 말풍선
+  firstLead: 15000,            // 첫 답장까지의 전체 대기 상한
 };
 export const QUIET = {
-  afterReply: 18000,           // 생성 답장이 도착한 뒤 준비된 대화가 다시 시작하기까지
-  afterQuestion: 40000,        // 답장이 사용자에게 되물었을 때
-  afterUser: 45000,            // 사용자가 말한 뒤
-  beatQuestion: 45000,         // 사용자에게 묻고 끝난 대화 묶음 뒤의 최소 여백
-  askedUser: [14000, 18000],   // 사용자에게 물은 직후, 다른 사람이 말을 잇기 전
-  breather: [1800, 3200],      // 짧은 핑퐁이 세 번 이어진 뒤 숨 고르기
+  afterReply: 6000,           // 생성 답장이 도착한 뒤 준비된 대화가 다시 시작하기까지
+  afterQuestion: 15000,        // 답장이 사용자에게 되물었을 때
+  afterUser: 18000,            // 사용자가 말한 뒤
+  beatQuestion: 18000,         // 사용자에게 묻고 끝난 대화 묶음 뒤의 최소 여백
+  askedUser: [5000, 8000],   // 사용자에게 물은 직후, 다른 사람이 말을 잇기 전
+  breather: [800, 1400],      // 짧은 핑퐁이 세 번 이어진 뒤 숨 고르기
   resumeGrace: 20000,          // 이보다 오래 밀린 자동 대사는 "방금 돌아온 것"으로 본다
 };
 
@@ -60,12 +60,15 @@ export const QUIET = {
 // 생성 답장과 개인톡 선톡의 도착(outbox)에는 적용하지 않는다.
 export const WATCH = {
   ttl: 12000,          // 이 시간 안에 '보는 중' 신호가 다시 오지 않으면 떠난 것으로 본다(새로고침·종료·연결 끊김)
-  enter: [2200, 3800], // 방에 들어온 뒤 다음 사람이 반응을 시작하기까지의 여백
-  lead: [3000, 10000], // 입장 뒤 첫 말풍선까지(여백+머뭇거림+입력)의 범위
-  resumeMax: 45000,    // 떠날 때 남아 있던 대기는 이만큼까지만 이어받는다
+  enter: [300, 600],   // 방에 들어오면 바로 인사를 준비한다
+  lead: [1000, 2500],  // 입장 뒤 첫 말풍선까지의 연출 대기(통신 시간은 별도)
+  resumeMax: 10000,    // 재입장 때 이전의 긴 휴식까지 그대로 기다리지 않는다
   keep: 60000,         // 떠난 탭의 기록을 남겨 늦게 도착한 신호를 걸러내는 시간
   viewers: 8,          // 한 세션에서 기억하는 탭 수
 };
+
+// 입장 인사는 평소 수다보다 빠르게 이어간다. 대사는 한 줄씩, 입력 중 표시는 최소 길이를 유지한다.
+export const WELCOME = { speed: 0.5, gap: [1300, 2800], questionPause: 12000 };
 
 const clamp = (n, [min, max]) => Math.max(min, Math.min(max, n));
 const unit = rand => Math.max(0, Math.min(1, Number(rand()) || 0));
@@ -123,16 +126,16 @@ export function typeMs(text, speaker, rand = Math.random) {
   const strokes = keystrokes(text), commas = (String(text ?? '').match(/[,，]/g) || []).length;
   // 길게 쓸수록 손이 풀려 글자당 시간이 조금 줄고, 문장을 넘어갈 때마다 잠깐 멈춘다.
   const ms = 1000 / profile(speaker).keys * strokes ** 0.92 + (sentenceCount(text) - 1) * 350 + commas * 150;
-  return Math.round(clamp(ms * jitter(0.12, rand), LIMITS.type));
+  return Math.round(clamp(ms * 0.6 * jitter(0.12, rand), LIMITS.type));
 }
 export function readMs(text, reader, rand = Math.random) {
   if (!String(text ?? '').trim()) return 0;
-  return Math.round(clamp(250 + visible(text).length * 42, [400, 3000]) * profile(reader).read * jitter(0.15, rand));
+  return Math.round(clamp(180 + visible(text).length * 27, [300, 2000]) * profile(reader).read * jitter(0.15, rand));
 }
 export function thinkMs(text, speaker, rand = Math.random) {
   const kind = messageKind(text), length = visible(text).length;
   const base = kind === 'reaction' ? 250 : kind === 'normal' ? Math.min(1300, 500 + length * 12) : Math.min(3600, 1500 + length * 22);
-  return Math.round(base * profile(speaker).think * jitter(0.22, rand));
+  return Math.round(base * 0.55 * profile(speaker).think * jitter(0.22, rand));
 }
 
 // 앞 말풍선 뒤 이 말풍선이 도착하기까지. total = wait + (read + think + type).
@@ -166,7 +169,7 @@ export function planReplies(messages, { cast = [], now = Date.now(), random = Ma
   return messages.map((m, index) => {
     const id = m.speaker || m.sender, rhythm = replyRhythms[id] || replyRhythms.momo;
     // 접속 중이어도 가끔 작업에 집중하느라 늦게 답한다.
-    const busy = !cast.includes(id) || random() < 0.22;
+    const busy = !cast.includes(id) || random() < 0.12;
     const first = !seen.has(id); seen.add(id);
     const p = pace({ text: m.text, speaker: id, prevText, prevSpeaker, shortRun: run, rand: random });
     let typing_at, deliver_at;

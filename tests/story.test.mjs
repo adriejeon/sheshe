@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {episodes,renderStoryText,createStory,advanceStory,interruptStory,storyContext,attentionLevel} from '../public/story.js';
 import {createStore,createApp,buildModelContext} from '../server.mjs';
 import {watcher} from './watching.mjs';
+import {WATCH,QUIET} from '../public/pacing.js';
 const ids=['momo','joy','dongdong','musique','cell','jadu','dan','hoi','loop','seori'];
 const onboard=(store,sid)=>store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname:'하늘',age:23,onboarded:true}),sid);
 
@@ -35,8 +36,8 @@ test('오프라인에 쌓인 대사를 몰아서 보내지 않고 다음 말풍�
 test('유저가 끼어들면 미완성 농담의 나머지는 건너뛰고 다음 독립 대화 묶음에서 재개',()=>{
  let s=advanceStory(createStory(0),1200,'하늘').state;assert.equal(s.line,1);
  const out=interruptStory(s,1300,'오늘 좀 힘들었어');assert.equal(out.reply,null);
- assert.equal(out.state.beat,1);assert.equal(out.state.line,0);assert.equal(out.state.nextAt,46300);
- const next=advanceStory(out.state,46300,'하늘');assert.equal(next.messages[0].sender,'momo');
+ assert.equal(out.state.beat,1);assert.equal(out.state.line,0);assert.equal(out.state.nextAt,1300+QUIET.afterUser);
+ const next=advanceStory(out.state,out.state.nextAt,'하늘');assert.equal(next.messages[0].sender,'momo');
  assert.equal(next.messages[0].text.includes('안녕ㅋㅋ 나는 지민'),false);
 });
 
@@ -57,7 +58,7 @@ test('이미 보낸 인사와 새 유저의 인사를 구분하고 첫 인사는
 test('생성 중이거나 답장이 도착 중이면 자동 대화를 멈춤',()=>{
  const state=createStory(0);
  assert.equal(advanceStory(state,10000,'하늘',{pending:true}).messages.length,0);
- const busy=advanceStory(state,10000,'하늘',{busyUntil:25000});assert.equal(busy.messages.length,0);assert(busy.state.nextAt>=43000);
+ const busy=advanceStory(state,10000,'하늘',{busyUntil:25000});assert.equal(busy.messages.length,0);assert(busy.state.nextAt>=25000+QUIET.afterReply);
 });
 
 test('AI 문맥에는 아직 도착하지 않은 사건·대사·선택지를 넣지 않음',()=>{
@@ -76,7 +77,7 @@ test('로컬 실사용: 입장 후에만 환영하고 한 줄씩 도착, 무료 
    assert.equal(app.snapshot(sid).messages.length,0);assert.equal(store.session(sid).story,null);
    const clock={get now(){return now},set now(v){now=v}};const w=watcher(x=>app.snapshot(sid,x),clock);
    onboard(store,sid);let s=app.snapshot(sid);assert.equal(s.messages.length,0);assert.deepEqual(s.pendingReplies,[]); // 단톡 입장 전
-   s=w.look();assert.equal(s.messages.length,0);assert.equal(s.pendingReplies[0].deliverAt,store.session(sid).story.nextAt);assert(s.pendingReplies[0].deliverAt>=now+3000);
+   s=w.look();assert.equal(s.messages.length,0);assert.equal(s.pendingReplies[0].deliverAt,store.session(sid).story.nextAt);assert(s.pendingReplies[0].deliverAt>=now+WATCH.lead[0]);
    s=w.until(store.session(sid).story.nextAt);assert.equal(s.messages.length,1);assert(s.messages[0].text.includes('하늘'));
    assert.equal(w.look().messages.length,1);
    await app.sendMessage(sid,{threadId:'group',text:'안녕!',requestId:'story_hi_001'});assert.equal(calls,0);
@@ -115,7 +116,7 @@ test('자리를 비운 사이 생성 답장이 도착했더라도 자동 대사�
    const sid=store.createSession().id;onboard(store,sid);const app=createApp({store,now:()=>now,random:()=>0.5});app.snapshot(sid);
    await app.sendMessage(sid,{threadId:'group',text:'안녕!',requestId:'offline_pause_001'});
    now+=10*60000;const s=app.snapshot(sid);assert.equal(s.messages.filter(m=>m.sender!=='user').length,2);
-   assert(store.session(sid).story.nextAt>=now+18000);
+   assert(store.session(sid).story.nextAt>=now+QUIET.afterReply);
  }finally{store.db.close();}
 });
 

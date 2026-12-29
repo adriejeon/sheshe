@@ -1,8 +1,8 @@
 // Authored fiction. Only delivered lines and completed public conversations enter memory.
 // 대사 톤만 수정하며 에피소드·묶음·줄 수를 유지해 저장된 진행 위치를 그대로 잇는다.
 export const STORY_VERSION = 2;
-import { pace, seeded, asksUser, isShort, QUIET, WATCH } from './pacing.js';
-const beat = (lines, pause = 24000, memory = null) => ({ lines, pause, memory, choice:null });
+import { pace, seeded, asksUser, isShort, QUIET, WATCH, WELCOME } from './pacing.js';
+const beat = (lines, pause = 8000, memory = null) => ({ lines, pause, memory, choice:null });
 // 대사는 [인물, 문장] 또는 [인물, 문장, { re, alt }].
 //   re   같은 묶음에서 먼저 나온 대사의 순번. 도착할 때 그 대사가 실제로 저장된 메시지를 찾아 답장으로 잇는다.
 //        순번은 대본 안의 표시일 뿐 메시지 ID로 쓰지 않는다.
@@ -27,7 +27,7 @@ export const episodes = [
       ['dongdong','나 다인ㅋㅋ'],
       ['joy','다인 인사만 보면 되게 얌전하지ㅋㅋ'],
       ['dongdong','처음부터 뭘해야되는데ㅋㅋ'],
-    ],16000,'지민·다은·다인이 유저에게 처음 인사했다.'),
+    ],2500,'지민·다은·다인이 유저에게 처음 인사했다.'),
     beat([
       ['momo','{nickname} 안녕ㅋㅋ 나 서연'],
       ['momo','여기 다 실제로 아는 사이처럼 보이지'],
@@ -35,14 +35,14 @@ export const episodes = [
       ['joy','다인이랑 다은은 그때 카페에서 봤고'],
       ['dongdong','서연은 난 아직 못봣어'],
       ['momo','그러니까ㅋㅋ 채팅은 많이 했는데'],
-    ],20000,'일부 인물은 소모임에서 만났지만 다인과 서연은 아직 직접 만난 적 없다.'),
+    ],3000,'일부 인물은 소모임에서 만났지만 다인과 서연은 아직 직접 만난 적 없다.'),
     beat([
       ['joy','근데 닉네임만 아는데도 말투 보면 누군지 알겠더라'],
       ['dongdong','지민 너는 웃는소리가 너무커'],
       ['joy','채팅인데 뭔 소리야ㅋㅋ'],
       ['dan','{nickname}, 소개는 천천히 해도 돼ㅋㅋ'],
       ['momo','{nickname}는 들어오기 전에 무슨 얘기 하나 보고 있었어?'],
-    ],80000),
+    ],12000),
   ] },
   { id:'love-and-action', title:'메뉴만 고르다 점심 끝나겠어', cast:['momo','cell','jadu','loop'], beats:[
     beat([
@@ -51,19 +51,19 @@ export const episodes = [
       ['momo','나도ㅋㅋ 결국 맨날 먹던 거 시켜'],
       ['cell','그럴 거면 십 분은 왜 쓴 거야'],
       ['momo','다른 것도 구경은 해야지ㅋㅋ'],
-    ],22000,'유리는 점심 메뉴를 고르며 배달앱을 보고 있었고 서연은 결국 늘 먹던 것을 시킨다고 했다.'),
+    ],7000,'유리는 점심 메뉴를 고르며 배달앱을 보고 있었고 서연은 결국 늘 먹던 것을 시킨다고 했다.'),
     beat([
       ['cell','난 먹고 싶은 거 없으면 덮밥'],
       ['jadu','난 국물 있는 거. 날 추우니까'],
       ['loop','나 떡볶이 담앗다가 최소주문 못채워서 나옴'],
       ['momo','ㅋㅋ 배달비까지 보면 갑자기 집에 뭐 있나 찾게 돼'],
-    ],26000,'채은은 덮밥, 유리는 국물 있는 음식을 골랐고 서연과 유나는 배달비 이야기를 나눴다.'),
+    ],8500,'채은은 덮밥, 유리는 국물 있는 음식을 골랐고 서연과 유나는 배달비 이야기를 나눴다.'),
     beat([
       ['jadu','집에 계란은 있는데 밥이 없어'],
       ['cell','유리야 그럼 계란부터 먹어ㅋㅋ', {re:0,alt:'유리야 그럼 계란부터 먹어ㅋㅋ'}],
       ['loop','나도 냉장고 한번 열어봐야겟다'],
       ['momo','{nickname}는 밥 먹었어? 메뉴 좀 빌리자ㅋㅋ'],
-    ],95000),
+    ],20000),
   ] },
   { id:'familiar-love', title:'같이 영상 보다가 딴 길로 샘', cast:['musique','joy','dan','seori'], beats:[
     beat([
@@ -72,19 +72,19 @@ export const episodes = [
       ['joy','다시 찾으려니까 안 보여ㅋㅋ'],
       ['dan','저장 안 했어?'],
       ['joy','웃느라 그걸 못 했지'],
-    ],23000),
+    ],7500),
     beat([
       ['seori','나는 보다가 잠들었어.'],
       ['musique','나도. 폰 떨어뜨리고 깸'],
       ['joy','근데 같이 있는데 계속 각자 폰만 보면 서운하지 않아?'],
       ['dan','웃긴 거 있으면 옆에 보여주면 되지ㅋㅋ'],
       ['seori','계속 폰만 보는 건 다른 얘기지.', {re:2,alt:'지민 말대로 계속 폰만 보는 건 다른 얘기지.'}],
-    ],26000,'서아와 수민은 영상을 보다 잠든 이야기를 했고, 지민은 같이 있을 때 각자 폰만 보는 건 서운하다고 했다.'),
+    ],8500,'서아와 수민은 영상을 보다 잠든 이야기를 했고, 지민은 같이 있을 때 각자 폰만 보는 건 서운하다고 했다.'),
     beat([
       ['musique','옆에서 웃는데 안 보여주면 궁금하긴 해'],
       ['joy','맞아 혼자 보지 말고 같이 웃자고ㅋㅋ'],
       ['dan','{nickname}는 짧은 영상 보기 시작하면 멈출 수 있어?'],
-    ],95000),
+    ],20000),
   ] },
   { id:'contact-and-space', title:'답장은 빠른데 오타가 많음', cast:['hoi','dongdong','loop','seori'], beats:[
     beat([
@@ -93,18 +93,18 @@ export const episodes = [
       ['loop','쓰다가 지우는거 보일까봐 괜히 급해짐'],
       ['hoi','그래서 오타가 그렇게 많아?'],
       ['loop','맞아 보내고나서 읽어ㅋㅋ'],
-    ],24000),
+    ],8000),
     beat([
       ['seori','나는 무음이라 늦게 볼 때 있어.'],
       ['dongdong','나도 수업끝나야 봐ㅋㅋ'],
       ['hoi','나도 일할 때는 못 보고. 쉬면 몰아서 읽어'],
       ['loop','난 알림 없나 봣다가 배터리만 확인함'],
       ['seori','충전이나 해놔.'],
-    ],26000,'서아는 무음 설정 때문에, 다인과 지우는 일하는 동안 답장이 늦을 수 있다고 했다. 유나는 알림을 자주 확인한다고 했다.'),
+    ],8500,'서아는 무음 설정 때문에, 다인과 지우는 일하는 동안 답장이 늦을 수 있다고 했다. 유나는 알림을 자주 확인한다고 했다.'),
     beat([
       ['dongdong','{nickname}는 답장 바로 하는편이야? 난 보다가 까먹을때도 잇어'],
       ['hoi','생각날 때 답하면 되지ㅋㅋ'],
-    ],95000),
+    ],20000),
   ] },
   { id:'past-love', title:'노래 하나에 빨래가 밀림', cast:['joy','jadu','dan','momo'], beats:[
     beat([
@@ -112,17 +112,17 @@ export const episodes = [
       ['jadu','그럼 빨래는 언제 널어ㅋㅋ'],
       ['momo','일단 일어나면서 들어ㅋㅋ'],
       ['joy','지금 제일 좋은 부분이라 못 일어나'],
-    ],26000,'지민은 노래를 듣다가 빨래 널기를 미루고 있었고 유리와 서연이 장난스럽게 재촉했다.'),
+    ],8500,'지민은 노래를 듣다가 빨래 널기를 미루고 있었고 유리와 서연이 장난스럽게 재촉했다.'),
     beat([
       ['dan','빨래 널면서 들으면 안 돼?ㅋㅋ'],
       ['jadu','한 곡만 더가 제일 안 끝나'],
       ['momo','나도ㅋㅋ 노래 고르다가 할 일 까먹어'],
       ['joy','이제 일어남. 이어폰 끼고 가면 되네'],
-    ],26000),
+    ],8500),
     beat([
       ['dan','{nickname}는 요즘 뭐 자주 들어?'],
       ['jadu','추천 받으면 나도 틀어놓고 일하려고ㅋㅋ'],
-    ],100000),
+    ],22000),
   ] },
   { id:'different-values', title:'입맛 다르면 두 개 시키면 되지', cast:['cell','musique','dongdong','momo'], beats:[
     beat([
@@ -131,17 +131,17 @@ export const episodes = [
       ['cell','먹으면 맛있는데 다음 입이 무서운 정도'],
       ['dongdong','그럼 덜맵게 시켜ㅋㅋ'],
       ['momo','꼭 주문할 때는 할 수 있을 것 같더라'],
-    ],24000),
+    ],8000),
     beat([
       ['musique','난 안 매운 걸로 따로 먹을래'],
       ['cell','같이 시키면 내 거 한 입 줄게'],
       ['dongdong','나는 한입이라더니 많이먹는 사람 조심해야돼'],
       ['momo','다인 얘기야?ㅋㅋ'],
-    ],26000,'수민은 안 매운 음식을 따로 먹겠다고 했고 채은은 나눠 먹자고 했다. 다인은 한 입만 먹겠다는 말로 장난을 쳤다.'),
+    ],8500,'수민은 안 매운 음식을 따로 먹겠다고 했고 채은은 나눠 먹자고 했다. 다인은 한 입만 먹겠다는 말로 장난을 쳤다.'),
     beat([
       ['cell','{nickname}는 매운 거 잘 먹어? 난 맵찔이까진 아닌데'],
       ['musique','채은 아까 다음 입이 무섭다며'],
-    ],100000),
+    ],22000),
   ] },
   { id:'after-an-argument', title:'나가기 직전에 옷 갈아입는 사람', cast:['dan','hoi','loop','jadu'], beats:[
     beat([
@@ -149,17 +149,17 @@ export const episodes = [
       ['jadu','왜? 불편해?'],
       ['hoi','밖에 춥대. 따뜻하게 입어'],
       ['jadu','안에 하나 더 입으면 되지ㅋㅋ'],
-    ],24000),
+    ],8000),
     beat([
       ['dan','나도 나가기 직전에 꼭 갈아입어'],
       ['loop','난 그러다 지각해ㅋㅋ 옷만 세벌 입고'],
       ['hoi','오늘은 그냥 따뜻한 거 입고 나가'],
       ['jadu','근데 입던 게 침대 위에 쌓여 있어'],
-    ],26000,'유나는 외출 직전 옷을 다시 고르고 있었고 다은도 비슷하다고 했다. 지우는 따뜻하게 입으라고 했다.'),
+    ],8500,'유나는 외출 직전 옷을 다시 고르고 있었고 다은도 비슷하다고 했다. 지우는 따뜻하게 입으라고 했다.'),
     beat([
       ['dan','{nickname}는 나갈 준비 빨리 하는 편이야?'],
       ['loop','난 준비는 빠른데 옷고르다 늦어ㅋㅋ'],
-    ],95000),
+    ],20000),
   ] },
   { id:'next-love', title:'데이트 코스보다 중요한 빵집', cast:['seori','momo','jadu','joy'], beats:[
     beat([
@@ -168,7 +168,7 @@ export const episodes = [
       ['momo','카페 디저트 보고 밥 조절해야지'],
       ['joy','그럼 밥을 조금 먹어?'],
       ['seori','아니. 빵을 포장해.'],
-    ],24000),
+    ],8000),
     beat([
       ['momo','난 걷다가 빵집 있으면 꼭 들어가'],
       ['jadu','나도. 배불러도 구경은 해'],
@@ -176,11 +176,11 @@ export const episodes = [
       ['seori','소금빵. 따뜻하면 두 개.'],
       ['joy','하나는 걸어가면서?'],
       ['seori','응. 집에 갈 때 하나 남아야지.'],
-    ],27000,'서연과 유리는 빵집 구경을 좋아하고 서아는 따뜻한 소금빵을 두 개 사서 하나는 집에 가져간다고 했다.'),
+    ],9000,'서연과 유리는 빵집 구경을 좋아하고 서아는 따뜻한 소금빵을 두 개 사서 하나는 집에 가져간다고 했다.'),
     beat([
       ['jadu','{nickname}는 빵 뭐 좋아해?'],
       ['momo','여기 지금 배부른 사람도 빵 얘기하는 중ㅋㅋ'],
-    ],100000),
+    ],22000),
   ] },
   { id:'meeting-someone', title:'단톡에선 시끄러운데 만나면 조용함', cast:['musique','cell','hoi','dongdong','loop'], beats:[
     beat([
@@ -189,19 +189,19 @@ export const episodes = [
       ['cell','나도 다인은 아직 못 봤어'],
       ['dongdong','지민 통해서 본거같은 착각만ㅋㅋ'],
       ['hoi','다인은 채팅에서도 목소리 들리는 것 같아ㅋㅋ'],
-    ],24000,'수민은 아직 소모임에 나오지 않았고 채은과 다인도 직접 만난 적 없음을 확인했다.'),
+    ],8000,'수민은 아직 소모임에 나오지 않았고 채은과 다인도 직접 만난 적 없음을 확인했다.'),
     beat([
       ['loop','난 만나면 처음 십분은 조용해'],
       ['musique','그다음엔?'],
       ['loop','그다음엔 원래대로ㅋㅋ'],
       ['cell','십 분만 조용한 거구나'],
       ['hoi','물 마시다 보면 금방 지나가ㅋㅋ'],
-    ],26000),
+    ],8500),
     beat([
       ['hoi','{nickname}는 처음 보면 낯가려?'],
       ['dongdong','난 조용히 잇어야지 했다가 맨날 말많이함'],
       ['cell','다인은 그럴 것 같아ㅋㅋ'],
-    ],100000),
+    ],22000),
   ] },
   { id:'courtship-pace', title:'썸 타면 티 나는 편?', cast:['momo','musique','dan','jadu','loop'], beats:[
     beat([
@@ -211,7 +211,7 @@ export const episodes = [
       ['dan','다른 사람은 이미 다 알 수도 있어ㅋㅋ'],
       ['momo','맞아 혼자만 비밀임'],
       ['jadu','나는 답장 쓰는 데 오래 걸려'],
-    ],26000,'서연은 호감이 생기면 자꾸 말을 걸고, 수민은 자기 호감을 알아차리는 데 시간이 걸리며 유리는 답장을 쓰는 데 오래 걸린다고 했다.'),
+    ],8500,'서연은 호감이 생기면 자꾸 말을 걸고, 수민은 자기 호감을 알아차리는 데 시간이 걸리며 유리는 답장을 쓰는 데 오래 걸린다고 했다.'),
     beat([
       ['momo','보낼까 말까 하다가 결국 뭐 해 보냄'],
       ['dan','뭐 하는지 궁금하면 보내면 되지ㅋㅋ'],
@@ -219,7 +219,7 @@ export const episodes = [
       ['jadu','나도. 폰 내려놨다가 다시 봐'],
       ['musique','다들 바쁘네'],
       ['dan','{nickname}는 먼저 말 잘 걸어?'],
-    ],100000,'서연과 유나는 메시지를 보내고 답장을 기다리는 이야기를 나눴다. 특정 상대나 교제 사실은 공개하지 않았다.'),
+    ],22000,'서연과 유나는 메시지를 보내고 답장을 기다리는 이야기를 나눴다. 특정 상대나 교제 사실은 공개하지 않았다.'),
     beat([
       ['loop','썸이면 잘자 보내고 진짜 바로 자?'],
       ['jadu','졸리면 자긴 자ㅋㅋ'],
@@ -228,7 +228,7 @@ export const episodes = [
       ['musique','그러고 다음 날 커피 찾음ㅋㅋ'],
       ['loop','결국 수면시간만 줄어듦'],
       ['momo','{nickname}는 밤에 얘기하다 늦게 잔 적 있어?'],
-    ],100000,'잠들기 전 답장 때문에 늦게 자거나 다음 날 커피를 찾는 이야기를 나눴다.'),
+    ],22000,'잠들기 전 답장 때문에 늦게 자거나 다음 날 커피를 찾는 이야기를 나눴다.'),
     beat([
       ['dan','답장할 말 고민하다가 그냥 ㅋㅋ 보낼 때도 있어'],
       ['musique','나는 할 말 없으면 나중에 보내'],
@@ -236,7 +236,7 @@ export const episodes = [
       ['loop','거기다 ㅋ 하나 더붙여ㅋㅋ'],
       ['momo','ㅋㅋ랑 ㅋㅋㅋ는 좀 다르긴 해'],
       ['dan','난 웃긴 만큼 보내는데ㅋㅋ'],
-    ],100000,'다은과 유리는 짧은 답장을 고민한다고 했고 수민은 할 말이 없으면 나중에 보낸다고 했다. 유나는 웃음 글자 수로 장난을 쳤다.'),
+    ],22000,'다은과 유리는 짧은 답장을 고민한다고 했고 수민은 할 말이 없으면 나중에 보낸다고 했다. 유나는 웃음 글자 수로 장난을 쳤다.'),
   ] },
 ];
 
@@ -343,9 +343,16 @@ export function storyPace(state, nickname = '') {
   const prev=state.line>0 ? b.lines[state.line-1] : null;
   let shortRun=0;
   for(let i=state.line-1;i>=0 && isShort(b.lines[i][1]);i--) shortRun++;
-  return { sender:line[0], ...pace({ text:renderStoryText(line[1],nickname), speaker:line[0],
+  const p = pace({ text:renderStoryText(line[1],nickname), speaker:line[0],
     prevText:prev ? renderStoryText(prev[1],nickname) : '', prevSpeaker:prev ? prev[0] : null, shortRun,
-    askedUser:Boolean(prev) && asksUser(prev[1]), rand:seeded(`${state.startedAt}:${state.episode}:${state.beat}:${state.line}`) }) };
+    askedUser:Boolean(prev) && asksUser(prev[1]), rand:seeded(`${state.startedAt}:${state.episode}:${state.beat}:${state.line}`) });
+  if (state.episode === 0) {
+    const total = Math.round(Math.max(WELCOME.gap[0], Math.min(WELCOME.gap[1], p.total * WELCOME.speed)));
+    const read = Math.round(p.read * WELCOME.speed);
+    const type = Math.min(Math.max(700, Math.round(p.type * WELCOME.speed)), total - Math.max(300, read));
+    return { sender:line[0], read, think:total-read-type, type, wait:0, total };
+  }
+  return { sender:line[0], ...p };
 }
 // 다음 준비된 대사의 입력 중 구간 { sender, from, until }. 도착 일정에서 추정한 연출이며 대사 내용은 담지 않는다.
 export function storyTyping(state, nickname = '') {
@@ -459,7 +466,8 @@ export function advanceStory(current, now, nickname, { busyUntil = 0, pending = 
     if(b.memory) state.memories=[...state.memories,b.memory].slice(-12);
     state.choice=b.choice || null;state.line=0;state.beat++;
     // 묶음 사이는 읽고 끼어들 여백. 사용자에게 묻고 끝났다면 답할 시간을 충분히 둔다.
-    state.nextAt=now+Math.max(b.pause,asksUser(text) ? QUIET.beatQuestion : 0);
+    const questionPause = state.episode === 0 ? WELCOME.questionPause : QUIET.beatQuestion;
+    state.nextAt=now+Math.max(b.pause,asksUser(text) ? questionPause : 0);
     if(state.beat>=ep.beats.length) {
       state.beat=0;
       if(state.episode===episodes.length-1) {state.finished=true;state.nextAt=null;}

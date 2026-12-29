@@ -40,21 +40,21 @@ test('보는 중 신호: 입장한 신호는 대사를 보내지 않고, 계속 
 });
 
 test('자리를 비운 시간은 진행 시간이 아님: 떠날 때 남은 대기만(상한 안에서) 이어받고 최소 입장 여백을 둠',()=>{
- let state={...createStory(0),nextAt:30000};
- state=touchWatch(state,0,'하늘','tab_aaaaaaaa',1).state; // 처음 입장(이전 기록 없음): 남은 30초를 그대로
- assert.equal(state.nextAt,30000);
- state=touchWatch(state,4000,'하늘','tab_aaaaaaaa',2).state;
- const left=leaveWatch(state,10000,'tab_aaaaaaaa',3);assert.equal(left.seenAt,10000);assert.equal(isWatched(left,10000),false);
- // 하루 뒤: 남아 있던 20초부터 다시 센다
+ let state={...createStory(0),nextAt:8000};
+ state=touchWatch(state,0,'하늘','tab_aaaaaaaa',1).state; // 상한 이내의 남은 대기는 보존
+ assert.equal(state.nextAt,8000);
+ state=touchWatch(state,2000,'하늘','tab_aaaaaaaa',2).state;
+ const left=leaveWatch(state,3000,'tab_aaaaaaaa',3);assert.equal(left.seenAt,3000);assert.equal(isWatched(left,3000),false);
+ // 하루 뒤: 남아 있던 5초부터 다시 센다
  const day=86400000,back=touchWatch(left,day,'하늘','tab_aaaaaaaa',4);
- assert.equal(back.advance,false);assert.equal(back.state.nextAt,day+20000);
+ assert.equal(back.advance,false);assert.equal(back.state.nextAt,day+5000);
  // 남은 대기가 아주 길었더라도 상한까지만
- const long=touchWatch({...left,nextAt:10000+500000},day,'하늘','tab_aaaaaaaa',4);assert.equal(long.state.nextAt,day+WATCH.resumeMax);
+ const long=touchWatch({...left,nextAt:3000+500000},day,'하늘','tab_aaaaaaaa',4);assert.equal(long.state.nextAt,day+WATCH.resumeMax);
  // 이미 지나 있던 일정은 입장 여백 뒤로
- const due=touchWatch({...left,nextAt:9000},day,'하늘','tab_aaaaaaaa',4);
+ const due=touchWatch({...left,nextAt:2000},day,'하늘','tab_aaaaaaaa',4);
  assert(due.state.nextAt>=day+WATCH.lead[0]);assert(due.state.nextAt<=day+WATCH.lead[1]);
  // 퇴장 신호 없이 사라진 탭: 마지막 신호 시각에서 멈춘 것으로 계산
- const vanished=touchWatch(state,day,'하늘','tab_bbbbbbbb',1);assert.equal(vanished.state.nextAt,day+26000);
+ const vanished=touchWatch(state,day,'하늘','tab_bbbbbbbb',1);assert.equal(vanished.state.nextAt,day+6000);
  // 이전 저장분(보는 중 기록이 없는 진행도)도 유효하고 그대로 이어진다
  const legacy={...createStory(0),line:2,nextAt:day-999999};assert.equal(validStory(legacy),true);
  const resumed=touchWatch(legacy,day,'하늘','tab_aaaaaaaa',1);assert.equal(resumed.state.line,2);assert(resumed.state.nextAt>=day+WATCH.lead[0]);

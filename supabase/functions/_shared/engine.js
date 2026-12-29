@@ -69,7 +69,11 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     await rpc('sheshe_flush_outbox', { p_user: userId });
     const status = await tickStory(userId, watch);
     const watching = Boolean(status?.watching);
-    const data = await rpc('sheshe_snapshot', { p_user: userId });
+    // 두 조회는 대화 진행을 저장한 뒤의 독립적인 읽기다. 왕복을 차례로 기다리지 않는다.
+    const [data, queued] = await Promise.all([
+      rpc('sheshe_snapshot', { p_user: userId }),
+      rpc('sheshe_pending_replies', { p_user: userId }),
+    ]);
     const state = data.session; const cast = sceneFor(state).cast; const messages = data.messages;
     const threads = data.threads.map(thread => {
       const own = messages.filter(m => m.thread_id === thread.id);
@@ -78,7 +82,6 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
     }).sort((a, b) => (a.id === 'group' ? -1 : b.id === 'group' ? 1 : (b.lastMessage?.seq || 0) - (a.lastMessage?.seq || 0)));
     // 방마다 가장 먼저 도착할 예약 한 건: 도착 시각과, 있으면 인물·입력 시작 시각(대사 내용은 가져오지 않는다).
     // 입력 중 구간은 실시간 입력 상태가 아니라 도착 일정에서 추정한 값이다.
-    const queued = await rpc('sheshe_pending_replies', { p_user: userId });
     const held = queued.some(m => m.threadId === 'group') || Boolean(status?.pending);
     const profile = normalizeProfile(state.profile);
     // 준비된 대화의 입력 중과 다음 도착 시각은 단톡을 보고 있는 화면에만 내보낸다.
