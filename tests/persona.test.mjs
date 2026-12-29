@@ -29,6 +29,7 @@ test('배포용 카드에도 성격 반응과 무성향 중심의 분포가 보�
   assert.equal(characters.filter(c => c.own_private_card.intimacy_preferences.label === '무성향').length, 8);
   for (const card of characters) {
     const generated = generatedCards.find(c => c.id === card.id);
+    assert.deepEqual(generated.public_card, card.public_card);
     assert.deepEqual(generated.conversation_persona, card.conversation_persona);
     assert.deepEqual(generated.own_private_card, card.own_private_card);
     const prefs = card.own_private_card.intimacy_preferences;

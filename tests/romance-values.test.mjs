@@ -13,7 +13,9 @@ test('소모임 참석 범위만 공유하고 지정된 썸이나 직업 공동 
  assert(!meetups.some(m=>m.members.includes('cell')&&m.members.includes('seori')));
  const lines=episodes.flatMap(e=>e.beats.flatMap(b=>b.lines.map(l=>l[1]))).join('\n');
  assert(!/데모|카메라|우산|연습 영상|대본|무대/.test(lines));
- for(const ep of episodes)assert(ep.beats.some(b=>b.lines.some(l=>l[1].includes('{nickname}'))));
+ // 환영과 중간 합류 기회는 두되 매 에피소드마다 유저를 호명해 질문하지 않는다.
+ assert(episodes[0].beats.some(b=>b.lines.some(l=>l[1].includes('{nickname}'))));
+ assert(episodes.slice(1).some(ep=>!ep.beats.some(b=>b.lines.some(l=>l[1].includes('{nickname}')))));
 });
 
 test('이전 스토리 버전의 기억·선택은 재사용하지 않으며 대화 이력은 보존',()=>{
