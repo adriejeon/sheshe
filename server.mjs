@@ -83,6 +83,7 @@ export function buildModelContext({ store, sessionId, threadId, cast, text, repl
     contact_reason: initiating ? contactReason(cast[0], parse(store.get('SELECT evidence FROM relations WHERE session_id=? AND character_id=?', sessionId, cast[0])?.evidence, [])) : null,
     characters: cast.map(id => isPrivate ? {
       id, ...characters[id].public_card, conversation_persona: characters[id].conversation_persona, messaging: replyRhythms[id], private: characters[id].own_private_card,
+      relationship:{familiarity:store.get('SELECT familiarity FROM relations WHERE session_id=? AND character_id=?',sessionId,id)?.familiarity ?? 0},
       shared_memories: parse(store.get('SELECT evidence FROM relations WHERE session_id=? AND character_id=?', sessionId, id)?.evidence, []),
     } : { id, ...characters[id].public_card, conversation_persona: characters[id].conversation_persona, messaging: replyRhythms[id], attraction:characters[id].own_private_card?.preferences?.attracted_to, courtship_pace:characters[id].own_private_card?.preferences?.attraction_pace }),
     group_history: groupHistory.map(m => ({ ...m, text: m.text.slice(0, 450) })),

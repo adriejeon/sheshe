@@ -255,7 +255,7 @@ test('로컬 서버: 답장으로 이어진 준비된 대사는 같은 방에 �
  try{
   const w=tab();w.look();let s;
   for(let i=0;i<400;i++){s=w.until(story().nextAt);if(group(s).some(m=>m.text==='나도 멀리 둬봐야겠다.'))break;}
-  const replies=group(s).filter(m=>m.reply_to);assert.equal(replies.length,10);
+  const replies=group(s).filter(m=>m.reply_to);assert.equal(replies.length,6);
   for(const m of replies){
    const target=s.messages.find(x=>x.id===m.reply_to);
    assert(target,'대상 메시지가 실제로 있음');assert.equal(target.thread_id,'group');assert(target.seq<m.seq,'먼저 도착한 메시지');assert.notEqual(target.sender,m.sender);
@@ -264,7 +264,7 @@ test('로컬 서버: 답장으로 이어진 준비된 대사는 같은 방에 �
   assert.equal(s.messages.find(x=>x.id===replies.at(-1).reply_to).text,'나도 그래서 충전할 땐 침대에서 멀리 둬');
   // 본문에 이름을 넣지 않아도 답장 대상으로 구분한다
   const texts=group(s).map(m=>m.text);
-  assert(texts.includes('지금 쉬는 중이야?'));
+  assert(texts.includes('하늘, 지금 뭐 하다가 왔어?'));
   assert(!texts.some(x=>/나는 지민|나 다인|다인 인사만|하늘[은는이가]/.test(x)));
   assert(!texts.some(x=>/^얘 인사만|^너는 웃는소리/.test(x)));
  }finally{store.db.close();}
@@ -281,7 +281,7 @@ test('로컬 서버: 보는 중 기록이 없는 이전 저장분은 초기화�
   const next=tab('tab_test_0009');s=next.look();assert.deepEqual(s.messages.map(m=>m.id),ids);
   assert.equal(story().episode,old.episode);assert.equal(story().beat,old.beat);assert.equal(story().line,old.line);assert.deepEqual(story().memories,old.memories);
   s=next.until(story().nextAt);assert.equal(s.messages.length,6);assert.deepEqual(s.messages.slice(0,5).map(m=>m.id),ids);
-  assert.equal(s.messages.at(-1).text,'응 잠깐 쉬는중ㅋㅋ');
+  assert.equal(s.messages.at(-1).text,'하늘, 지금 뭐 하다가 왔어?');
  }finally{store.db.close();}
 });
 
@@ -300,16 +300,16 @@ test('느린 연결에서도 인사 전 자동 첫 대사가 진행되고 명시
 });
 
 test('인용한 말에도 다시 답장할 수 있고, 대상이 독립 문장으로 도착했어도 실제 ID를 찾아 연결한다',()=>{
+ const spot=(()=>{for(const [e,ep] of episodes.entries())for(const [b,beat] of ep.beats.entries())for(const [l,line] of beat.lines.entries())if(line[2]&&beat.lines[line[2].re][2])return{e,b,l,beat,line};})();
+ assert(spot);const targetIndex=spot.line[2].re,rootIndex=spot.beat.lines[targetIndex][2].re;
  for(const missing of [false,true]){
-  let state=createStory(0);const log=[];
-  for(let i=0;i<6;i++){
+  let state={...createStory(0),episode:spot.e,beat:spot.b,line:0,nextAt:0};const log=[];
+  for(let i=0;i<=spot.l;i++){
    const out=advanceStory(state,state.nextAt,'하늘🙂',{recent:log});
-   const message=out.messages[0];
-   log.push({...message,id:missing&&i===3?null:`real_welcome_${i}`});state=out.state;
+   log.push({...out.messages[0],id:missing&&i===rootIndex?null:`real_reply_${i}`});state=out.state;
   }
-  assert.equal(log[4].reply_to,missing?null:'real_welcome_3');
-  assert.equal(log[4].text,missing?'난 지금 잠깐 쉬는 중ㅋㅋ':'지금 쉬는 중이야?');
-  assert.equal(log[5].reply_to,'real_welcome_4');
-  assert(!log.some(m=>/나는 지민|나 다인|다인 인사만|하늘/.test(m.text)));
+  assert.equal(log[targetIndex].reply_to,missing?null:`real_reply_${rootIndex}`);
+  assert.equal(log[targetIndex].text,missing?spot.beat.lines[targetIndex][2].alt:spot.beat.lines[targetIndex][1]);
+  assert.equal(log[spot.l].reply_to,`real_reply_${targetIndex}`);
  }
 });

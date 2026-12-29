@@ -148,10 +148,14 @@ t('AI 입력: 개인톡은 본인 대화만, 단톡에는 비공개 카드가 �
     await send(f.engine, a, '지민에게만 한 말', { threadId: 'joy' });
     await send(f.engine, a, '서연에게만 한 말', { threadId: 'momo' });
     const dm = JSON.stringify(seen.at(-1)); assertEquals(seen.at(-1).channel, '개인톡'); assert(seen.at(-1).characters[0].private);
+    assertEquals(seen.at(-1).characters[0].relationship,{familiarity:0});
     assert(dm.includes('서연에게만 한 말')); assert(!dm.includes('지민에게만 한 말')); assert(!dm.includes('다른 사람의 비밀'));
+    await send(f.engine,a,'이어서 얘기해도 돼?',{threadId:'momo'});
+    assertEquals(seen.at(-1).characters[0].relationship,{familiarity:1});
+    assert(seen.at(-1).own_private_history.some(m=>m.sender==='momo' && m.text==='응'));
     await send(f.engine, a, '단톡 인사');
     const group = seen.at(-1); assertEquals(group.channel, '단톡'); assertEquals(group.own_private_history, []);
-    assert(group.characters.every(c => !c.private)); assert(!JSON.stringify(group).includes('서연에게만 한 말'));
+    assert(group.characters.every(c => !c.private && !c.relationship)); assert(!JSON.stringify(group).includes('서연에게만 한 말'));
   } finally { await f.close(); }
 });
 

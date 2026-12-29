@@ -10,7 +10,7 @@ import {WATCH,QUIET} from '../public/pacing.js';
 const ids=['momo','joy','dongdong','musique','cell','jadu','dan','hoi','loop','seori'];
 const onboard=(store,sid)=>store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname:'하늘',age:23,onboarded:true}),sid);
 
-test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으로 재생되고 본문 호명을 강제하지 않음',()=>{
+test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으로 재생되고 유저를 불러 참여시킴',()=>{
  let state=createStory(1000000),now=1000000,seen=[],steps=0;
  while(!state.finished && steps++<400){
    now=state.nextAt;const out=advanceStory(state,now,'하늘');assert.equal(out.messages.length,1);
@@ -18,7 +18,7 @@ test('모든 에피소드는 끝까지 중복 없이 자연스러운 간격으�
    if(!out.state.finished)assert(out.state.nextAt>now);state=out.state;
  }
  const total=episodes.reduce((n,e)=>n+e.beats.reduce((n,b)=>n+b.lines.length,0),0);
- assert.equal(seen.length,total);assert(!seen.some(m=>m.text.includes('하늘')));
+ assert.equal(seen.length,total);assert(seen.some(m=>m.text.includes('하늘')));
  assert.equal(advanceStory(state,now+86400000,'하늘').messages.length,0);
  assert.equal(steps,total);
 });
@@ -137,4 +137,26 @@ test('대화명 받침에 맞는 조사를 붙임',()=>{
  assert.equal(renderStoryText('{nickname}은?', '7'),'7은?');
  assert.equal(renderStoryText('{nickname}는?', '2'),'2는?');
  assert.equal(renderStoryText('{nickname}는 어때?', 'Alex'),'Alex는 어때?'); // 모르는 발음은 추측하지 않음
+});
+
+test('입장 초반 유저에게 직접 묻고 기다리며, 유저의 답을 생성 문맥으로 먼저 전달한다',async()=>{
+ const store=createStore();let now=100000,calls=0,context;
+ try{
+  const sid=store.createSession().id;
+  store.sql('UPDATE sessions SET profile=? WHERE id=?',JSON.stringify({nickname:'감자',age:25,onboarded:true}),sid);
+  const app=createApp({store,now:()=>now,delivery:false,responder:async ctx=>{
+   calls++;context=ctx;return{messages:[{speaker:ctx.characters[0].id,text:'무슨 게임 하고 있어?',reply_to:null}],signals:[]};
+  }});
+  const clock={get now(){return now},set now(v){now=v}},w=watcher(q=>app.snapshot(sid,q),clock);
+  w.look();let s;for(let i=0;i<6;i++)s=w.until(store.session(sid).story.nextAt);
+  assert.equal(s.messages.at(-1).text,'감자, 지금 뭐 하다가 왔어?');
+  const count=s.messages.length,until=store.session(sid).story.nextAt;
+  s=w.until(until-1);assert.equal(s.messages.length,count,'유저 답변 전에 다른 캐릭터가 대신 답하지 않음');
+  await app.sendMessage(sid,{threadId:'group',text:'집에서 게임하고 있었어',requestId:'user_focus_001'});
+  assert.equal(calls,1);assert.equal(context.player.nickname,'감자');assert.equal(context.user_message,'집에서 게임하고 있었어');
+  assert(context.group_history.some(m=>m.sender==='user'&&m.text==='집에서 게임하고 있었어'));
+  assert(context.group_history.some(m=>m.text==='감자, 지금 뭐 하다가 왔어?'));
+  assert(context.story.rule.includes('대화의 중심은 유저'));
+  s=app.snapshot(sid);assert.equal(s.messages.at(-1).text,'무슨 게임 하고 있어?');
+ }finally{store.db.close();}
 });

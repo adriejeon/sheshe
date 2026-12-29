@@ -154,7 +154,7 @@ test('단톡 입장 첫 인사는 2.5초 이내, 첫 여섯 인사는 17초 이�
    if(i===0)assert(now-entered>=1000&&now-entered<=2500,'첫 인사 연출 대기');
   }
   assert(now-entered<=17000,'인사 여섯 줄을 기다리는 시간이 길어지지 않음');
-  assert(store.session(sid).story.nextAt-now<=3000,'인사 묶음 사이에도 길게 멈추지 않음');
+  assert.equal(store.session(sid).story.nextAt-now,WELCOME.questionPause,'첫 질문 뒤에는 유저가 답할 틈을 둔다');
   assert.equal(s.remaining,100,'고정 인사는 AI 호출 없음');
  }finally{store.db.close();}
 });
