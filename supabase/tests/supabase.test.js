@@ -587,3 +587,20 @@ t('HTTP 층은 상태 조회의 보는 중 신호(질의 값)를 엔진에 전�
   assertEquals(seen[1],['user-1','GET','state',undefined,{}]);
   assertEquals(seen[2],['user-1','POST','leave',{viewer:'tab_test_0001',n:8},{}]);
 });
+
+t('첫 단톡 입장에 불필요한 중복 DB 조회를 하지 않고 느린 연결에서도 인사 없이 시작',async()=>{
+ let now=Date.now();const f=await fixture({stories:true,now:()=>now});
+ try{
+  const calls=[];const {createEngine}=await import('../functions/_shared/engine.js');
+  const engine=createEngine({cards:f.cards,stories:true,now:()=>now,respond:async()=>{throw new Error('자동 대화는 AI를 호출하지 않음');},
+   rpc:async(fn,args)=>{calls.push(fn);return f.rpc(fn,args);}});
+  const user=await f.newUser();await engine.handle(user,'POST','profile',{nickname:'동작 확인',age:null});calls.length=0;
+  const query={watch:'group',viewer:'tab_slow_connection',n:1};
+  let s=await engine.handle(user,'GET','state',undefined,query);
+  assertEquals(calls.filter(fn=>fn==='sheshe_flush_outbox').length,1);
+  assertEquals(calls.filter(fn=>fn==='sheshe_snapshot').length,1);
+  assertEquals(s.messages.length,0);assert(s.watching);
+  now+=11000;s=await engine.handle(user,'GET','state',undefined,{...query,n:2});
+  assertEquals(s.messages.length,1);assertEquals(s.messages[0].sender,'joy');
+ }finally{await f.close();}
+});

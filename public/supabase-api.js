@@ -1,6 +1,7 @@
 // Supabase 연결 모드(GitHub Pages)용 클라이언트.
 // 익명 로그인으로 받은 토큰을 이 브라우저에 보관하고, 모든 요청을 Edge Function `api`로 보낸다.
 // 여기에는 프로젝트 URL과 publishable(anon) 키만 있다. 비밀 키는 브라우저에 오지 않는다.
+import { withDeadline } from './request-deadline.js?v=20261229-3';
 const meta = name => document.querySelector(`meta[name="${name}"]`)?.content || '';
 const URL_BASE = meta('sheshe-supabase-url').replace(/\/+$/, '');
 const KEY = meta('sheshe-supabase-key');
@@ -28,10 +29,12 @@ function keep(data) {
   return session.access_token;
 }
 async function auth(path, body) {
-  let res;
-  try { res = await fetch(`${URL_BASE}/auth/v1/${path}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-  catch { throw new Error(offline); }
-  return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+  try {
+    return await withDeadline(async signal => {
+      const res = await fetch(`${URL_BASE}/auth/v1/${path}`, { method: 'POST', signal, headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+    });
+  } catch { throw new Error(offline); }
 }
 async function signIn() {
   const r = await auth('signup', { data: {}, gotrue_meta_security: {} });
@@ -67,11 +70,11 @@ function token(force = false) {
 }
 
 // query: 주소 질의 값(상태 조회의 '단톡 보는 중' 신호). keepalive: 화면을 떠나는 순간에도 요청이 끝까지 가게 한다.
-export async function handle(path, body, query, { keepalive = false } = {}) {
+export async function handle(path, body, query, { keepalive = false, signal } = {}) {
   if (!URL_BASE || !KEY) throw new Error(offline);
   const call = async accessToken => {
     try {
-      return await fetch(`${URL_BASE}/functions/v1/api/${path}${query ? `?${new URLSearchParams(query)}` : ''}`, { method: body === undefined ? 'GET' : 'POST', keepalive,
+      return await fetch(`${URL_BASE}/functions/v1/api/${path}${query ? `?${new URLSearchParams(query)}` : ''}`, { method: body === undefined ? 'GET' : 'POST', keepalive, signal,
         headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body) });
     } catch { throw new Error(offline); }

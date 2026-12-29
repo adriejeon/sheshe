@@ -30,7 +30,9 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       status.watching=false;
       if(!status.profile.onboarded || !watch && !settle)return status;
       // 진행도가 없으면 저장된 단톡 이력을 먼저 읽는다. 이력이 있으면 환영을 다시 시작하지 않는다.
-      const history=validStory(status.story) ? [] : (await rpc('sheshe_snapshot',{p_user:userId})).messages.filter(m=>m.thread_id==='group');
+      // 명시적으로 빈 recent는 단톡 이력이 없다는 서버 확인이다. 구버전 DB와 기존 이력의 복원은 유지한다.
+      const history=validStory(status.story) || Array.isArray(status.recent) && status.recent.length===0
+        ? [] : (await rpc('sheshe_snapshot',{p_user:userId})).messages.filter(m=>m.thread_id==='group');
       const current=ensureStory(status.story,now(),()=>history);
       const seen=watch ? touchWatch(current,now(),status.profile.nickname,watch.viewer,watch.n) : {state:current,stale:true,advance:false};
       // status.recent(최근 단톡 메시지)는 20261223020000_story_presence.sql 이후에만 온다. 없으면 답장 연결 대신 이름을 넣은 문장을 쓴다.
@@ -180,8 +182,8 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
   async function handle(userId, method, path, body = {}, query = {}) {
     if (!userId) throw new AppError(401, '연결을 확인해줘.', 'UNAUTHORIZED');
     const state = await ensure(userId);
-    await rpc('sheshe_flush_outbox', { p_user: userId });
     if (method === 'GET' && path === 'state') return snapshot(userId, query?.watch === 'group' ? parseWatch(query) : null);
+    await rpc('sheshe_flush_outbox', { p_user: userId });
     if (method !== 'POST') throw new AppError(404, '찾을 수 없는 요청이야.');
     if (path === 'message') {
       // 앱 업데이트 뒤 첫 요청이 전송이어도 구버전 관계 기억을 생성 문맥에 넣지 않는다.

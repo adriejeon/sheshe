@@ -283,3 +283,17 @@ test('로컬 서버: 보는 중 기록이 없는 이전 저장분은 초기화�
   assert.equal(s.messages.at(-1).text,'처음부터 뭘해야되는데ㅋㅋ');
  }finally{store.db.close();}
 });
+
+test('느린 연결에서도 인사 전 자동 첫 대사가 진행되고 명시적 퇴장은 즉시 멈춤',()=>{
+ const {store,clock,sid,app,tab,story}=local();
+ try{
+  const w=tab();const first=w.look();assert.equal(first.messages.length,0);
+  const due=story().nextAt;
+  clock.now+=11000; // 10초 이상 걸린 요청 뒤에 4초를 추가로 기다리지 않고 다시 조회
+  const next=w.look();assert(clock.now>=due);assert.equal(next.messages.length,1);
+  assert.equal(next.messages[0].sender,'joy');
+  app.leave(sid,w.signal());clock.now+=15000;
+  assert.equal(app.snapshot(sid).messages.length,1);
+  assert.equal(app.snapshot(sid).watching,false);
+ }finally{store.db.close();}
+});
