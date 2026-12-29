@@ -13,7 +13,7 @@ export function generated() {
   const cards = characters.map(c => {
     const ext = ['png', 'webp', 'jpg', 'jpeg'].find(e => existsSync(resolve(ROOT, 'public/avatars', `${c.id}.${e}`))) || 'png';
     const photos = (c.photos || [`avatars/${c.id}.${ext}`]).map(p=>`${p}?v=17`);
-    return { id: c.id, public_card: c.public_card, own_private_card: c.own_private_card, avatar: photos[0], photos };
+    return { id: c.id, public_card: c.public_card, conversation_persona: c.conversation_persona, own_private_card: c.own_private_card, avatar: photos[0], photos };
   });
   return {
     'story.js': banner + readFileSync(resolve(ROOT, 'public/story.js'), 'utf8'),

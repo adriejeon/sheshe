@@ -100,8 +100,8 @@ export function createEngine({ rpc, respond, cards, mode = 'demo', perUser = 100
       channel: isPrivate ? '개인톡' : '단톡', initiating,
       contact_reason: initiating ? contactReason(cast[0],history.relations[cast[0]]?.evidence || []) : null,
       characters: cast.map(id => isPrivate
-        ? { id, ...characters[id].public_card, messaging: replyRhythms[id], private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
-        : { id, ...characters[id].public_card, messaging: replyRhythms[id], attraction:characters[id].own_private_card?.preferences?.attracted_to, courtship_pace:characters[id].own_private_card?.preferences?.attraction_pace }),
+        ? { id, ...characters[id].public_card, conversation_persona: characters[id].conversation_persona, messaging: replyRhythms[id], private: characters[id].own_private_card, shared_memories: history.relations[id]?.evidence || [] }
+        : { id, ...characters[id].public_card, conversation_persona: characters[id].conversation_persona, messaging: replyRhythms[id], attraction:characters[id].own_private_card?.preferences?.attracted_to, courtship_pace:characters[id].own_private_card?.preferences?.attraction_pace }),
       group_history: history.group_history.map(m => ({ ...m, text: m.text.slice(0, 450) })),
       own_private_history: history.own_history.map(m => ({ ...m, text: m.text.slice(0, 600) })),
       user_message: text, reply_to: replyTo,
