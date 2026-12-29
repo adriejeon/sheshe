@@ -117,3 +117,14 @@
 @keyframes typing-dot{0%,55%,100%{transform:translateY(0);opacity:.45}28%{transform:translateY(-3px);opacity:1}}
 @media(max-width:760px),(max-height:500px){.typing-indicator{left:17px;margin-bottom:6px}}
 @media(prefers-reduced-motion:reduce){.typing-dots i{opacity:.6}.typing-label{display:inline}}
+/* 답장 인용: 한 줄로 줄이는 인용문이 말풍선 폭을 밀어내지 않게 한다. 인용 줄은 말풍선 폭을 따르고, 말풍선은 대화 칸 안에서만 줄어든다. */
+.bubble{min-width:0;max-width:100%}
+.quote{min-width:140px;max-width:100%}
+.quote strong,.quote span{width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 긴 대화명·별명·상태 메시지: 띄어쓰기 없이 긴 글자가 칸을 밀어내지 않게 한다. 한 줄 자리는 말줄임, 여러 줄 자리는 줄바꿈. */
+.my-card h2,.my-card p,.profile-details h2,.profile-details p,.member-item strong,.toast strong,.toast small{overflow-wrap:anywhere}
+.members-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.member-item,.chat-header .header-person>div,.toast>div{min-width:0}
+.friend-name,.chat-header-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 가로로 눕힌 휴대폰: 정사각형 프로필 사진이 모달 전체를 차지해 이름과 버튼이 가려지지 않게 한다. */
+@media(max-height:500px){.profile-hero{aspect-ratio:auto;height:50dvh}}
